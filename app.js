@@ -17,10 +17,10 @@ const num=n=>n?Number(n).toLocaleString('en-PH',{minimumFractionDigits:2,maximum
 const shortD=s=>{const [y,m,d]=s.split('-');return m+'/'+d+'/'+y.slice(2)};
 const dayLabel=s=>parseD(s).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});
 
-function blank(){return {v:2,expenses:[],settings:{company:'',name:'',position:''},lastPurpose:''}}
+function blank(){return {v:2,expenses:[],settings:{company:'',name:'',position:'',logo:''},lastPurpose:''}}
 function migrate(d){
  const o=blank();if(!d||!Array.isArray(d.expenses))return o;
- o.settings=Object.assign(o.settings,d.settings||{});o.lastPurpose=String(d.lastPurpose||'');
+ o.settings=Object.assign(o.settings,d.settings||{});if(!/^data:image\/(png|jpeg);base64,/.test(o.settings.logo||''))o.settings.logo='';o.lastPurpose=String(d.lastPurpose||'');
  const old={Dining:'lunch',Transport:'fuel'};
  o.expenses=d.expenses.filter(e=>e&&/^\d{4}-\d{2}-\d{2}$/.test(e.date)&&isFinite(+e.amount)).map(e=>({
   id:String(e.id||rid()),t:+e.t||0,date:e.date,amount:Math.round(+e.amount*100)/100,
@@ -88,7 +88,8 @@ const SHELL=`
  </form></div></div>
 
 <div class="ov" id="sov"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sth"><h3 id="sth">Report details</h3>
- <form id="sf"><label for="sc">Company</label><input id="sc" autocomplete="organization">
+ <form id="sf"><label>Company logo</label><div class="logo-row"><div class="logo-prev" id="lgp"><span>No logo</span></div><div class="logo-btns"><label class="btn" for="lgf">Choose logo</label><button type="button" class="btn del hide" id="lgx">Remove</button></div></div><input type="file" id="lgf" accept="image/*" class="hide">
+ <label for="sc">Company</label><input id="sc" autocomplete="organization">
  <label for="sn">Name</label><input id="sn" autocomplete="name"><label for="sp">Position</label><input id="sp" autocomplete="organization-title">
  <div class="sbtns"><button type="button" class="btn" id="scl">Cancel</button><button type="submit" class="btn main">Save</button></div></form></div></div>
 
@@ -96,8 +97,9 @@ const SHELL=`
  <div class="rbar"><h3 id="rh">Expense report</h3><button class="ib" id="rclose" aria-label="Close">✕</button></div>
  <div id="rhead" class="rhead"></div>
  <div class="scroll"><table class="form" id="rtab"></table></div>
- <p class="note">Entries on the same date with the same purpose are combined into one row.</p>
- <div class="sbtns"><button class="btn main" id="rimg">Save as image</button><button class="btn" id="rcsv">Save as CSV</button><button class="btn hide" id="rshare">Share</button></div>
+ <p class="note">Entries on the same date with the same purpose are combined into one row. The PDF is sized for 8.5×13 (long) paper, landscape — print at <b>Actual size / 100%</b>.</p>
+ <div class="sbtns"><button class="btn main" id="rpdf">Save as PDF (8.5×13)</button><button class="btn hide" id="rshare">Share PDF</button></div>
+ <div class="sbtns"><button class="btn" id="rimg">Save as image</button><button class="btn" id="rcsv">Save as CSV</button></div>
 </div></div>
 
 <div class="ov" id="cov"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ch"><h3 id="ch">Restore backup?</h3>
@@ -175,9 +177,16 @@ $('#delb').onclick=()=>{if(!editing)return;removed=editing;S.expenses=S.expenses
 $('#undo').onclick=()=>{clearTimeout(tT);if(removed){S.expenses.push(removed);removed=null}$('#toast').classList.remove('on');render()};
 
 /* ---------- settings ---------- */
-function openSet(){$('#sc').value=S.settings.company;$('#sn').value=S.settings.name;$('#sp').value=S.settings.position;$('#sov').classList.add('on')}
+let draftLogo='';
+function showLogo(){const p=$('#lgp');p.innerHTML=draftLogo?'':'<span>No logo</span>';if(draftLogo){const i=new Image();i.alt='Company logo';i.src=draftLogo;p.appendChild(i)}$('#lgx').classList.toggle('hide',!draftLogo)}
+function shrinkLogo(file){return new Promise((res,rej)=>{const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{const k=Math.min(1,600/img.width,300/img.height);const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);let d=c.toDataURL('image/png');if(d.length>250000){const w=document.createElement('canvas');w.width=c.width;w.height=c.height;const x=w.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w.width,w.height);x.drawImage(c,0,0);d=w.toDataURL('image/jpeg',.85)}res(d)};img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
+$('#lgf').onchange=async ev=>{const f=ev.target.files[0];ev.target.value='';if(!f)return;try{draftLogo=await shrinkLogo(f);showLogo()}catch(e){status('Could not open that image')}};
+$('#lgx').onclick=()=>{draftLogo='';showLogo()};
+let logoImg=null,logoReady=Promise.resolve();
+function loadLogo(){logoImg=null;const src=S.settings.logo;if(!src){logoReady=Promise.resolve();return}logoReady=new Promise(r=>{const i=new Image();i.onload=()=>{logoImg=i;r()};i.onerror=()=>r();i.src=src})}
+function openSet(){draftLogo=S.settings.logo||'';showLogo();$('#sc').value=S.settings.company;$('#sn').value=S.settings.name;$('#sp').value=S.settings.position;$('#sov').classList.add('on')}
 $('#setts').onclick=openSet;$('#scl').onclick=()=>$('#sov').classList.remove('on');
-$('#sf').onsubmit=ev=>{ev.preventDefault();S.settings={company:$('#sc').value.trim(),name:$('#sn').value.trim(),position:$('#sp').value.trim()};$('#sov').classList.remove('on');persist();if($('#rov').classList.contains('on'))renderReport()};
+$('#sf').onsubmit=ev=>{ev.preventDefault();S.settings={company:$('#sc').value.trim(),name:$('#sn').value.trim(),position:$('#sp').value.trim(),logo:draftLogo};loadLogo();$('#sov').classList.remove('on');persist();if($('#rov').classList.contains('on'))renderReport()};
 
 /* ---------- report ---------- */
 function reportRows(){
@@ -192,7 +201,7 @@ function reportRows(){
 }
 function renderReport(){
  const st=S.settings,{rows,tot}=reportRows();
- $('#rhead').innerHTML=`<div class="co">${esc(st.company||'Company name')}</div>
+ $('#rhead').innerHTML=`<div class="cohead">${st.logo?'<img class="lg" alt="" src="'+esc(st.logo)+'">':''}<div class="co">${esc(st.company||'Company name')}</div></div>
   <dl><div><dt>Name</dt><dd>${esc(st.name)||'<button class="linkb" id="fillme">Add your name</button>'}</dd></div><div><dt>Position</dt><dd>${esc(st.position)}</dd></div><div><dt>Period of coverage</dt><dd>${esc(periodLabel())}</dd></div></dl>`;
  const fm=$('#fillme');if(fm)fm.onclick=openSet;
  const td=v=>`<td class="n">${esc(num(v))}</td>`;
@@ -205,49 +214,62 @@ function renderReport(){
 $('#openrep').onclick=()=>{renderReport();$('#rov').classList.add('on')};
 $('#rclose').onclick=()=>$('#rov').classList.remove('on');
 
-function drawReport(){
- const st=S.settings,{rows,tot}=reportRows();const n=Math.max(18,rows.length);
- const W=2400,M=60,top=330,h1=52,h2=46,rowH=44;
- const tH=h1+h2+(n+1)*rowH;const H=top+tH+160;
- const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+/* one page of the form, 13 x 8.5 in landscape (long bond) at 300 dpi */
+const PER=18;
+function drawPage(rows,tot,page,pages){
+ const st=S.settings,W=2600,H=1700,K=1.5,M=80;
+ const c=document.createElement('canvas');c.width=W*K;c.height=H*K;const x=c.getContext('2d');x.scale(K,K);
  x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#000';x.strokeStyle='#000';x.lineWidth=2;x.textBaseline='middle';
  const F=(s,w)=>x.font=(w||400)+' '+s+'px Arial, Helvetica, sans-serif';
  const fit=(t,w)=>{t=String(t);if(x.measureText(t).width<=w)return t;while(t.length&&x.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'};
  const txt=(t,X,Y,al,w)=>{x.textAlign=al||'left';x.fillText(w?fit(t,w):t,X,Y)};
- // company (wraps like the printed form)
- F(40);const co=(st.company||'').split(/\s+/);let line='',ly=95;const lines=[];
- for(const w of co){if(x.measureText(line+' '+w).width>1080&&line){lines.push(line);line=w}else line=line?line+' '+w:w}if(line)lines.push(line);
- lines.slice(0,3).forEach((l,i)=>txt(l,i?M:M+130,ly+i*48));
- // header boxes
- const box=(X,Y,w,h,lab,val)=>{x.strokeRect(X,Y,w,h);F(20);txt(lab,X+10,Y+h/2);const lw=x.measureText(lab).width;F(28);txt(val||'',X+lw+24,Y+h/2,'left',w-lw-34)};
- const RX=W-M-30;box(1240,90,RX-1240,58,'NAME:',st.name);
- box(1240,195,470,56,'POSITION:',st.position);box(1710,195,RX-1710,56,'PERIOD OF COVERAGE:',periodLabel());
- F(46,700);txt('EXPENSE REPORT',M+80,top-28);
- // table geometry (proportions from the printed form)
- const pr=[54,203,86,63,68,62,62,55,70,63,61,116],X0=M+30,TW=W-2*(M+30),sum=pr.reduce((a,b)=>a+b);
+ const X0=M,TW=W-2*M,RX=X0+TW;
+ let cx0=X0+120,cw=1180;
+ if(logoImg){const mh=170,mw=420,k=Math.min(mw/logoImg.width,mh/logoImg.height);const lw=logoImg.width*k,lh=logoImg.height*k;x.drawImage(logoImg,X0,70+(mh-lh)/2,lw,lh);cx0=X0+lw+36;cw=1340-40-cx0}
+ F(42);const co=(st.company||'').split(/\s+/).filter(Boolean);let line='';const lines=[];
+ for(const w of co){if(x.measureText(line+' '+w).width>cw&&line){lines.push(line);line=w}else line=line?line+' '+w:w}if(line)lines.push(line);
+ if(logoImg){F(lines.length>2?34:40);lines.slice(0,3).forEach((l,i)=>txt(l,cx0,155+(i-(Math.min(lines.length,3)-1)/2)*48,'left',cw))}else lines.slice(0,3).forEach((l,i)=>txt(l,i?X0:X0+120,120+i*52));
+ const box=(X,Y,w,h,lab,val)=>{x.strokeRect(X,Y,w,h);F(22);txt(lab,X+12,Y+h/2);const lw=x.measureText(lab).width;F(30);txt(val||'',X+lw+26,Y+h/2,'left',w-lw-38)};
+ box(1340,100,RX-1340,62,'NAME:',st.name);
+ box(1340,205,500,60,'POSITION:',st.position);box(1840,205,RX-1840,60,'PERIOD OF COVERAGE:',periodLabel());
+ F(50,700);txt('EXPENSE REPORT',X0+60,305);
+ if(pages>1){F(22);txt('Page '+page+' of '+pages,RX,305,'right')}
+ const top=340,fh=66,yF=H-M-fh,tH=yF-40-top,h1=52,h2=46,rowH=(tH-h1-h2)/(PER+1);
+ const pr=[54,203,86,63,68,62,62,55,70,63,61,116],sum=pr.reduce((a,b)=>a+b);
  const xs=[X0];pr.forEach(p=>xs.push(xs[xs.length-1]+p/sum*TW));
  const yH=top,yB=top+h1+h2;x.strokeRect(X0,yH,TW,tH);
- F(20);const hd=['DATE','PURPOSE / DESTINATION','PARKING /\nTOLL FEES','LODGING',null,null,null,null,'FUEL','RFID /\nEASYTRIP','OTHERS','GRAND\nTOTAL'];
- hd.forEach((h,i)=>{if(!h)return;const cx=(xs[i]+xs[i+1])/2,ls=h.split('\n');F(i===11?28:20,i===11?700:400);ls.forEach((l,j)=>txt(l,cx,yH+(h1+h2)/2+(j-(ls.length-1)/2)*(i===11?32:24),'center'))});
- F(22);txt('MEALS',(xs[4]+xs[8])/2,yH+h1/2,'center');
+ const hd=['DATE','PURPOSE / DESTINATION','PARKING /\nTOLL FEES','LODGING',null,null,null,null,'FUEL','RFID /\nEASYTRIP','OTHERS','GRAND\nTOTAL'];
+ hd.forEach((h,i)=>{if(!h)return;const cx=(xs[i]+xs[i+1])/2,ls=h.split('\n'),g=i===11;F(g?30:21,g?700:400);ls.forEach((l,j)=>txt(l,cx,yH+(h1+h2)/2+(j-(ls.length-1)/2)*(g?34:25),'center'))});
+ F(23);txt('MEALS',(xs[4]+xs[8])/2,yH+h1/2,'center');
  x.beginPath();x.moveTo(xs[4],yH+h1);x.lineTo(xs[8],yH+h1);
- F(19);['Breakfast','Lunch','Snacks','Dinner'].forEach((m,i)=>txt(m,(xs[4+i]+xs[5+i])/2,yH+h1+h2/2,'center'));
+ F(20);['Breakfast','Lunch','Snacks','Dinner'].forEach((m,i)=>txt(m,(xs[4+i]+xs[5+i])/2,yH+h1+h2/2,'center'));
  for(let i=1;i<pr.length;i++){x.moveTo(xs[i],(i>4&&i<8)?yH+h1:yH);x.lineTo(xs[i],yH+tH)}
- for(let r=0;r<=n;r++){const y=yB+r*rowH;x.moveTo(X0,y);x.lineTo(X0+TW,y)}
+ for(let r=0;r<=PER;r++){const y=yB+r*rowH;x.moveTo(X0,y);x.lineTo(RX,y)}
  x.stroke();
- // rows
- F(22);rows.forEach((r,i)=>{const y=yB+i*rowH+rowH/2;
-  txt(shortD(r.date),(xs[0]+xs[1])/2,y,'center');txt(r.purpose,xs[1]+8,y,'left',xs[2]-xs[1]-16);
-  KEYS.forEach((k,j)=>{if(r.v[k])txt(num(r.v[k]),xs[j+3]-8,y,'right',xs[j+3]-xs[j+2]-12)});
-  F(22,700);txt(num(r.total),xs[12]-10,y,'right');F(22)});
- const ty=yB+n*rowH+rowH/2;F(20);txt('TOTAL',X0+10,ty);F(22,700);
- KEYS.forEach((k,j)=>{if(tot[k])txt(num(tot[k]),xs[j+3]-8,ty,'right',xs[j+3]-xs[j+2]-12)});txt(num(tot.total),xs[12]-10,ty,'right');
- // sign-off boxes
- const fy=top+tH+40,fh=62,fp=[300,235,93,342],fs=fp.reduce((a,b)=>a+b),fx=[M+30];fp.forEach(p=>fx.push(fx[fx.length-1]+p/fs*TW));
- x.strokeRect(fx[0],fy,TW,fh);x.beginPath();for(let i=1;i<4;i++){x.moveTo(fx[i],fy);x.lineTo(fx[i],fy+fh)}x.stroke();
- F(18);txt('SUBMITTED BY:',fx[0]+10,fy+fh/2);F(24);txt(st.name||'',fx[0]+170,fy+fh/2,'left',fx[1]-fx[0]-180);
- F(18);txt('AUDITTED BY:',fx[1]+10,fy+fh/2);txt('APPROVED BY:',fx[3]+10,fy+fh/2);
+ const cell=(v,j,y,b)=>{if(v){F(24,b?700:400);txt(num(v),xs[j+1]-9,y,'right',xs[j+1]-xs[j]-14)}};
+ rows.forEach((r,i)=>{const y=yB+i*rowH+rowH/2;F(24);
+  txt(shortD(r.date),(xs[0]+xs[1])/2,y,'center');txt(r.purpose,xs[1]+9,y,'left',xs[2]-xs[1]-18);
+  KEYS.forEach((k,j)=>cell(r.v[k],j+2,y));cell(r.total,11,y,true)});
+ const ty=yB+PER*rowH+rowH/2;F(21);
+ if(tot){txt('TOTAL',X0+10,ty);KEYS.forEach((k,j)=>cell(tot[k],j+2,ty,true));cell(tot.total,11,ty,true)}
+ else txt('Continued on next page',X0+10,ty);
+ const fp=[300,235,93,342],fs=fp.reduce((a,b)=>a+b),fx=[X0];fp.forEach(p=>fx.push(fx[fx.length-1]+p/fs*TW));
+ x.strokeRect(X0,yF,TW,fh);x.beginPath();for(let i=1;i<4;i++){x.moveTo(fx[i],yF);x.lineTo(fx[i],yF+fh)}x.stroke();
+ F(19);txt('SUBMITTED BY:',fx[0]+12,yF+fh/2);F(26);txt(st.name||'',fx[0]+180,yF+fh/2,'left',fx[1]-fx[0]-190);
+ F(19);txt('AUDITTED BY:',fx[1]+12,yF+fh/2);txt('APPROVED BY:',fx[3]+12,yF+fh/2);
  return c;
+}
+function reportPages(){/* call after await logoReady */
+ const {rows,tot}=reportRows();const pages=Math.max(1,Math.ceil(rows.length/PER)),out=[];
+ for(let p=0;p<pages;p++)out.push(drawPage(rows.slice(p*PER,p*PER+PER),p===pages-1?tot:null,p+1,pages));
+ return out;
+}
+let pdfP=null;
+function loadPdf(){if(window.jspdf)return Promise.resolve();if(pdfP)return pdfP;pdfP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=res;s.onerror=()=>{pdfP=null;rej(new Error('offline'))};document.head.appendChild(s)});return pdfP}
+async function pdfBlob(){
+ await logoReady;await loadPdf();const doc=new window.jspdf.jsPDF({orientation:'landscape',unit:'in',format:[8.5,13],compress:true});
+ reportPages().forEach((c,i)=>{if(i)doc.addPage([8.5,13],'landscape');doc.addImage(c.toDataURL('image/jpeg',0.92),'JPEG',0,0,13,8.5)});
+ return doc.output('blob');
 }
 const fname=ext=>{const [a,b]=range();return 'Expense Report '+a+' to '+b+'.'+ext};
 function reportCsv(){
@@ -264,11 +286,14 @@ async function deliver(name,blob){
   try{await dl.save({filename:name,data:blob});status('Saved '+name)}catch(e){status(e&&e.code==='host_unavailable'?'Open this page in a browser to save files':e&&e.code==='declined'?'':'Could not save the file')}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
 }
-const pngBlob=()=>new Promise(r=>drawReport().toBlob(r,'image/png'));
-$('#rimg').onclick=async()=>deliver(fname('png'),await pngBlob());
+const toPng=c=>new Promise(r=>c.toBlob(r,'image/png'));
+$('#rpdf').onclick=async()=>{const b=$('#rpdf');b.disabled=true;b.textContent='Making PDF…';
+ try{await deliver(fname('pdf'),await pdfBlob())}catch(e){status(e.message==='offline'?'Making a PDF needs internet the first time':'Could not make the PDF')}
+ finally{b.disabled=false;b.textContent='Save as PDF (8.5×13)'}};
+$('#rimg').onclick=async()=>{await logoReady;const ps=reportPages();for(let i=0;i<ps.length;i++)await deliver(ps.length>1?fname('png').replace('.png',' p'+(i+1)+'.png'):fname('png'),await toPng(ps[i]))};
 $('#rcsv').onclick=()=>deliver(fname('csv'),new Blob([reportCsv()],{type:'text/csv'}));
 if(!EMB&&navigator.canShare){$('#rshare').classList.remove('hide');
- $('#rshare').onclick=async()=>{const f=new File([await pngBlob()],fname('png'),{type:'image/png'});
+ $('#rshare').onclick=async()=>{let f;try{f=new File([await pdfBlob()],fname('pdf'),{type:'application/pdf'})}catch(e){status('Sharing the PDF needs internet the first time');return}
   if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:'Expense report'})}catch(e){}}else deliver(f.name,f)}}
 
 /* ---------- scanning ---------- */
@@ -337,6 +362,7 @@ $('#cno').onclick=()=>{pending=null;$('#cov').classList.remove('on')};
 $('#cyes').onclick=()=>{if(pending){S=pending;pending=null;persist();render();status('Backup restored')}$('#cov').classList.remove('on')};
 
 /* ---------- boot ---------- */
+loadLogo();
 $('#where').textContent=EMB?'Your entries are saved with this page.':'Your entries are saved only on this phone. Use Backup to keep a copy.';
 render();
 if(EMB){(async()=>{
