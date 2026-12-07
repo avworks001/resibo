@@ -105,7 +105,11 @@ const SHELL=`
  <div id="rhead" class="rhead"></div>
  <div class="scroll"><table class="form" id="rtab"></table></div>
  <p class="note">Entries on the same date with the same purpose are combined into one row. The PDF is sized for 8.5×13 (long) paper, landscape — print at <b>Actual size / 100%</b>.</p>
- <label class="chk"><input type="checkbox" id="rinc" checked> Attach receipt photos to the PDF <span id="rcnt"></span></label>
+ <div class="rcopts" id="rcopts"><label class="chk"><input type="checkbox" id="rinc" checked> Attach receipt photos to the PDF <span id="rcnt"></span></label>
+ <label class="lay" for="rlay">Receipts per page</label>
+ <div class="laysel" id="rlay" role="radiogroup" aria-label="Receipts per page"><button type="button" data-l="auto">Auto <small>recommended</small></button><button type="button" data-l="1">1</button><button type="button" data-l="2">2</button><button type="button" data-l="4">4</button><button type="button" data-l="6">6</button></div>
+ <p class="note laynote" id="laynote"></p>
+ <button class="btn" id="rconly">Receipts only (PDF)</button></div>
  <div class="sbtns"><button class="btn main" id="rpdf">Save as PDF (8.5×13)</button><button class="btn hide" id="rshare">Share PDF</button></div>
  <div class="sbtns"><button class="btn" id="rimg">Save as image</button><button class="btn" id="rcsv">Save as CSV</button></div>
 </div></div>
@@ -250,7 +254,13 @@ function renderReport(){
  <tbody>${body}${Array(pad).fill('<tr>'+'<td>&nbsp;</td>'.repeat(13)+'</tr>').join('')}</tbody>
  <tfoot><tr><td colspan="2">TOTAL</td>${KEYS.map(k=>td(tot[k])).join('')}<td class="n b">${esc(num(tot.total))}</td></tr></tfoot>`;
 }
-$('#openrep').onclick=()=>{renderReport();const n=rcEntries().length;$('#rcnt').textContent='('+n+' photo'+(n===1?'':'s')+')';$('#rinc').parentNode.classList.toggle('hide',!n);$('#rov').classList.add('on')};
+const LAYNOTE={auto:'Fits as many receipts on each page as it can while keeping the print readable (about 80% of real receipt size or larger). Very long receipts are split into side-by-side parts.',
+ '1':'One receipt per page, as large as the page allows. Best for long or faded receipts.','2':'Two side by side. Large and very easy to read.',
+ '4':'Four in a row. Good for normal-length receipts.','6':'Six in a row. Saves the most paper — best for short receipts like tolls and parking.'};
+let lay='auto';try{lay=localStorage.getItem('resibo-lay')||'auto'}catch(e){}
+function setLay(l){lay=LAYNOTE[l]?l:'auto';try{localStorage.setItem('resibo-lay',lay)}catch(e){}document.querySelectorAll('#rlay button').forEach(b=>b.setAttribute('aria-checked',b.dataset.l===lay));$('#laynote').textContent=LAYNOTE[lay]}
+document.querySelectorAll('#rlay button').forEach(b=>b.onclick=()=>setLay(b.dataset.l));
+$('#openrep').onclick=()=>{renderReport();const n=rcEntries().length;$('#rcnt').textContent='('+n+' photo'+(n===1?'':'s')+')';$('#rcopts').classList.toggle('hide',!n);setLay(lay);$('#rov').classList.add('on')};
 $('#rclose').onclick=()=>$('#rov').classList.remove('on');
 
 /* one page of the form, 13 x 8.5 in landscape (long bond) at 300 dpi */
@@ -306,26 +316,57 @@ function reportPages(){/* call after await logoReady */
 let pdfP=null;
 function loadPdf(){if(window.jspdf)return Promise.resolve();if(pdfP)return pdfP;pdfP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=res;s.onerror=()=>{pdfP=null;rej(new Error('offline'))};document.head.appendChild(s)});return pdfP}
 const rcEntries=()=>S.expenses.filter(e=>inRange(e)&&e.img).sort((a,b)=>a.date.localeCompare(b.date)||a.t-b.t);
-async function pdfBlob(){
+const PG={W:13,H:8.5,M:.4,G:.22,top:1.3,MINW:1.8,SPLITW:2.4};
+const cellW=n=>(PG.W-2*PG.M-PG.G*(n-1))/n,cellH=()=>PG.H-PG.M-PG.top-.12;
+const fitW=(c,n)=>Math.min(cellW(n),cellH()*c.width/c.height);
+function toCanvas(im){const t=document.createElement('canvas');t.width=im.naturalWidth;t.height=im.naturalHeight;t.getContext('2d').drawImage(im,0,0);return t}
+/* long receipts in Auto: cut into parts printed side by side, with a small overlap so no line is lost */
+function pieces(e,c){
+ if(lay!=='auto'||!c)return [{e,c,part:1,parts:1}];
+ const seg=Math.floor(c.width*cellH()/PG.SPLITW);if(c.height<=seg*1.08)return [{e,c,part:1,parts:1}];
+ const ov=Math.round(seg*.04),k=Math.ceil((c.height-ov)/(seg-ov)),step=Math.ceil((c.height-ov)/k),out=[];
+ for(let i=0;i<k;i++){const y=i*step,h=Math.min(c.height-y,step+ov),o=document.createElement('canvas');o.width=c.width;o.height=h;o.getContext('2d').drawImage(c,0,y,c.width,h,0,0,c.width,h);out.push({e,c:o,part:i+1,parts:k})}
+ return out;
+}
+function planPages(items){
+ const pages=[];let i=0;
+ while(i<items.length){
+  let n;if(lay!=='auto')n=+lay;
+  else{n=1;for(const t of [6,4,2]){const grp=items.slice(i,i+t);if(grp.every(x=>!x.c||fitW(x.c,t)>=PG.MINW)){n=t;break}}
+   /* keep every part of a split receipt on the same page */
+   const last=items[Math.min(i+n,items.length)-1];if(last&&last.part<last.parts&&n>1){let m=n;while(m>1&&items[i+m-1].part<items[i+m-1].parts&&items[i+m-1].part>1)m--;if(items[i+m-1].part<items[i+m-1].parts&&m>1)m--;if(m>=1&&m<n){const q=items.slice(i,i+m);if(q.length)n=m}}}
+  pages.push({n,items:items.slice(i,i+n)});i+=n;
+ }
+ return pages;
+}
+async function addReceiptPages(doc,first){
+ const items=[];for(const e of rcEntries()){const im=await RC.img(e.img);items.push(...pieces(e,im?toCanvas(im):null))}
+ const pages=planPages(items),M=PG.M,top=PG.top,ch=cellH();
+ pages.forEach((pg,p)=>{
+  if(!(first&&p===0))doc.addPage([8.5,13],'landscape');
+  doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text('RECEIPTS',M,M+.25);
+  doc.setFont('helvetica','normal');doc.setFontSize(10);
+  doc.text([S.settings.name,periodLabel()].filter(Boolean).join('  ·  ')+(pages.length>1?'   (page '+(p+1)+' of '+pages.length+')':''),PG.W-M,M+.25,{align:'right'});
+  doc.setLineWidth(.01);doc.line(M,M+.4,PG.W-M,M+.4);
+  const n=pg.n,cw=cellW(n),fs=n>=6?8:n>=4?9.5:11;
+  pg.items.forEach(({e,c:src,part,parts},j)=>{const x0=M+j*(cw+PG.G);
+   doc.setFont('helvetica','bold');doc.setFontSize(fs);
+   const head=part>1?'(continued)':shortD(e.date)+' · '+colOf(e.col)[1]+' · P '+num(e.amount);
+   doc.text(doc.splitTextToSize(head,cw)[0],x0,top-.24);
+   doc.setFont('helvetica','normal');doc.setFontSize(fs-1.5);
+   const sub=parts>1?'Part '+part+' of '+parts+(part===1&&(e.purpose||e.merchant)?' · '+(e.purpose||e.merchant):''):(e.purpose||e.merchant||'');
+   doc.text(doc.splitTextToSize(sub,cw)[0]||'',x0,top-.07);
+   if(src){const c=scaled(src,n<=2?2000:1400),k=Math.min(cw/c.width,ch/c.height),w=c.width*k,h=c.height*k,xi=x0+(cw-w)/2;
+    doc.addImage(c.toDataURL('image/jpeg',.85),'JPEG',xi,top+.05,w,h);doc.rect(xi,top+.05,w,h)}
+   else{doc.rect(x0,top+.05,cw,1);doc.text('Photo not available',x0+.1,top+.6)}
+  });
+ });
+}
+async function pdfBlob(receiptsOnly){
  await logoReady;await loadPdf();const doc=new window.jspdf.jsPDF({orientation:'landscape',unit:'in',format:[8.5,13],compress:true});
+ if(receiptsOnly){await addReceiptPages(doc,true);return doc.output('blob')}
  reportPages().forEach((c,i)=>{if(i)doc.addPage([8.5,13],'landscape');doc.addImage(c.toDataURL('image/jpeg',0.92),'JPEG',0,0,13,8.5)});
- if($('#rinc').checked){
-  const list=rcEntries(),per=4,M=.4,G=.25,cw=(13-2*M-G*(per-1))/per,top=1.3,ch=8.5-M-top-.15;
-  const pages=Math.ceil(list.length/per);
-  for(let p=0;p<pages;p++){
-   doc.addPage([8.5,13],'landscape');
-   doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text('RECEIPTS',M,M+.25);
-   doc.setFont('helvetica','normal');doc.setFontSize(10);
-   doc.text([S.settings.name,periodLabel()].filter(Boolean).join('  ·  ')+(pages>1?'   (page '+(p+1)+' of '+pages+')':''),13-M,M+.25,{align:'right'});
-   doc.setLineWidth(.01);doc.line(M,M+.4,13-M,M+.4);
-   for(let j=0;j<per;j++){const e=list[p*per+j];if(!e)break;const x0=M+j*(cw+G);
-    doc.setFont('helvetica','bold');doc.setFontSize(10);doc.text(shortD(e.date)+'  ·  '+colOf(e.col)[1]+'  ·  P '+num(e.amount),x0,top-.2);
-    doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.text(doc.splitTextToSize(e.purpose||e.merchant||'',cw)[0]||'',x0,top-.04);
-    const im=await RC.img(e.img);
-    if(im){const c=scaled((()=>{const t=document.createElement('canvas');t.width=im.naturalWidth;t.height=im.naturalHeight;t.getContext('2d').drawImage(im,0,0);return t})(),1400);
-     const k=Math.min(cw/c.width,ch/c.height),w=c.width*k,h=c.height*k;doc.addImage(c.toDataURL('image/jpeg',.82),'JPEG',x0+(cw-w)/2,top+.05,w,h);doc.rect(x0+(cw-w)/2,top+.05,w,h)}
-    else{doc.rect(x0,top+.05,cw,1);doc.text('Photo not available',x0+.1,top+.6)}}
-  }}
+ if($('#rinc').checked&&rcEntries().length)await addReceiptPages(doc,false);
  return doc.output('blob');
 }
 const fname=ext=>{const [a,b]=range();return 'Expense Report '+a+' to '+b+'.'+ext};
@@ -344,6 +385,9 @@ async function deliver(name,blob){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
 }
 const toPng=c=>new Promise(r=>c.toBlob(r,'image/png'));
+$('#rconly').onclick=async()=>{const b=$('#rconly');b.disabled=true;b.textContent='Making PDF…';
+ try{await deliver(fname('pdf').replace('Expense Report','Receipts'),await pdfBlob(true))}catch(e){status(e.message==='offline'?'Making a PDF needs internet the first time':'Could not make the PDF')}
+ finally{b.disabled=false;b.textContent='Receipts only (PDF)'}};
 $('#rpdf').onclick=async()=>{const b=$('#rpdf');b.disabled=true;b.textContent='Making PDF…';
  try{await deliver(fname('pdf'),await pdfBlob())}catch(e){status(e.message==='offline'?'Making a PDF needs internet the first time':'Could not make the PDF')}
  finally{b.disabled=false;b.textContent='Save as PDF (8.5×13)'}};

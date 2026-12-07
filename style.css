@@ -137,3 +137,12 @@ footer{background:var(--top);color:var(--hi);font-weight:600;font-size:14px;padd
 .vbar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vbar .btn{flex:none;background:var(--hi);color:var(--hiInk);border-color:var(--hi)}
 .viewer img{flex:0 1 auto;background:none;width:auto;height:auto;max-height:calc(100% - 64px)}
+.rcopts{border:1px solid var(--line);border-radius:12px;padding:6px 14px 14px;margin-top:12px}
+.rcopts .chk{margin-top:4px}
+label.lay{font-size:14px;margin:8px 0 6px}
+.laysel{display:flex;gap:6px;flex-wrap:wrap}
+.laysel button{min-height:44px;min-width:48px;padding:6px 12px;border-radius:22px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:600 15px Archivo,sans-serif;cursor:pointer}
+.laysel button small{font-weight:400;font-size:12px;opacity:.75}
+.laysel button[aria-checked=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.laynote{text-align:left;margin:8px 0 10px}
+#rconly{width:100%}
