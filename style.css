@@ -101,3 +101,23 @@ table.form td:first-child{white-space:nowrap}
 .logo-btns{display:flex;gap:8px;flex-wrap:wrap;flex:1}.logo-btns .btn{flex:1;margin:0;font-size:15px;min-height:44px}
 .cohead{display:flex;align-items:center;gap:12px}.cohead .lg{max-height:48px;max-width:120px;object-fit:contain;background:#fff;border-radius:4px}
 footer{background:var(--top);color:var(--hi);font-weight:600;font-size:14px;padding:18px 16px calc(18px + env(safe-area-inset-bottom));margin-top:8px}
+.crop{margin-bottom:6px}.cnote{text-align:left;margin:0 0 8px}
+.cwrap{position:relative;padding:14px;margin:0 auto;width:fit-content;max-width:100%;touch-action:none;user-select:none;-webkit-user-select:none;background:#0d1216;border-radius:12px}
+#ccv{display:block;border-radius:4px}
+.cbox{position:absolute;border:2px solid var(--hi);cursor:move;touch-action:none}
+.cbox i{position:absolute;width:30px;height:30px;background:var(--hi);border:3px solid #16202a;border-radius:50%;transform:translate(-50%,-50%);touch-action:none}
+.cbox i[data-c=nw]{left:0;top:0}.cbox i[data-c=ne]{left:100%;top:0}.cbox i[data-c=sw]{left:0;top:100%}.cbox i[data-c=se]{left:100%;top:100%}
+.thumb{flex:none;padding:0;border:0;background:none;cursor:zoom-in;border-radius:6px}
+.thumb img{width:64px;height:84px;object-fit:cover;border-radius:6px;display:block;background:#fff}
+.prev img.hide{display:none}
+.rbtns{display:flex;gap:14px;flex-wrap:wrap}.rbtns .linkb{min-height:36px;padding:4px 0;font-size:14px;font-weight:400;margin:0;display:flex;align-items:center}
+.rbtns .del{color:var(--bad)}
+.btn.attach{width:100%;margin:0 0 6px;font-size:15px}
+.rcic{vertical-align:-2px;margin-right:4px;color:var(--ink)}
+.ov.dark{background:rgb(0 0 0/.9);align-items:center}
+.viewer{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:56px 12px 12px}
+.viewer img{max-width:100%;max-height:100%;object-fit:contain;background:#fff;border-radius:4px}
+.viewer .ib{position:absolute;top:10px;right:10px;background:#16202a;color:#fff;border-color:#3a4550}
+.chk{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;margin:10px 0 0;min-height:44px}
+.chk input{width:22px;height:22px;min-height:0;accent-color:#16202a}
+.chk span{font-weight:400;color:var(--mute)}

@@ -25,7 +25,7 @@ function migrate(d){
  o.expenses=d.expenses.filter(e=>e&&/^\d{4}-\d{2}-\d{2}$/.test(e.date)&&isFinite(+e.amount)).map(e=>({
   id:String(e.id||rid()),t:+e.t||0,date:e.date,amount:Math.round(+e.amount*100)/100,
   col:KEYS.includes(e.col)?e.col:(old[e.category]||'others'),
-  purpose:String(e.purpose??e.merchant??''),merchant:String(e.merchant||''),note:String(e.note||'')}));
+  purpose:String(e.purpose??e.merchant??''),merchant:String(e.merchant||''),note:String(e.note||''),img:/^(a|i):[A-Za-z0-9_-]+$/.test(e.img||'')?e.img:''}));
  return o;
 }
 let S;
@@ -75,7 +75,14 @@ const SHELL=`
 <footer>© 2026 AVWORKS · Developed by A.Verador</footer>
 
 <div class="ov" id="ov"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh"><h3 id="sh">New entry</h3>
- <div class="prev hide" id="pv"><img id="pimg" alt="Receipt photo"><div style="flex:1"><div id="pmsg"></div><div class="bar2 hide" id="pbar"><i></i></div></div></div>
+ <div class="crop hide" id="crop"><p class="note cnote">Drag the yellow corners around the receipt.</p>
+  <div class="cwrap" id="cwrap"><canvas id="ccv"></canvas><div class="cbox" id="cbox"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div></div>
+  <div class="sbtns"><button type="button" class="btn" id="crot">Rotate</button><button type="button" class="btn" id="cfull">Use whole photo</button></div>
+  <div class="sbtns"><button type="button" class="btn" id="ccancel">Cancel</button><button type="button" class="btn main" id="cok">Crop</button></div></div>
+ <div class="prev hide" id="pv"><button type="button" class="thumb" id="rview" aria-label="View receipt photo"><img id="pimg" alt="Receipt photo"></button><div style="flex:1"><div id="pmsg"></div><div class="bar2 hide" id="pbar"><i></i></div>
+  <div class="rbtns"><label class="linkb" for="ratt">Replace photo</label><button type="button" class="linkb del" id="rdel">Remove photo</button></div></div></div>
+ <label class="btn attach hide" for="ratt" id="attach"><svg width="18" height="18" viewBox="0 0 28 28" aria-hidden="true"><path d="M6 3h16v22l-2.7-2-2.6 2-2.7-2-2.7 2-2.6-2L6 25z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>Attach receipt photo</label>
+ <input type="file" id="ratt" accept="image/*" class="hide">
  <form id="f">
   <div class="two"><div><label for="fd">Date</label><input id="fd" type="date" required></div>
   <div><label for="fa">Amount (₱)</label><input id="fa" type="number" inputmode="decimal" step="0.01" min="0" required></div></div>
@@ -98,10 +105,12 @@ const SHELL=`
  <div id="rhead" class="rhead"></div>
  <div class="scroll"><table class="form" id="rtab"></table></div>
  <p class="note">Entries on the same date with the same purpose are combined into one row. The PDF is sized for 8.5×13 (long) paper, landscape — print at <b>Actual size / 100%</b>.</p>
+ <label class="chk"><input type="checkbox" id="rinc" checked> Attach receipt photos to the PDF <span id="rcnt"></span></label>
  <div class="sbtns"><button class="btn main" id="rpdf">Save as PDF (8.5×13)</button><button class="btn hide" id="rshare">Share PDF</button></div>
  <div class="sbtns"><button class="btn" id="rimg">Save as image</button><button class="btn" id="rcsv">Save as CSV</button></div>
 </div></div>
 
+<div class="ov full dark" id="vov"><div class="viewer"><button class="ib" id="vclose" aria-label="Close">✕</button><img id="vimg" alt="Receipt photo"></div></div>
 <div class="ov" id="cov"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ch"><h3 id="ch">Restore backup?</h3>
  <p id="cmsg"></p><div class="sbtns"><button type="button" class="btn" id="cno">Cancel</button><button type="button" class="btn main" id="cyes">Replace my data</button></div></div></div>
 <div class="toast" id="toast"><span id="tmsg"></span><button id="undo">Undo</button></div>`;
@@ -126,6 +135,23 @@ async function publish(){
  try{await art.publish(doc);status('Saved')}catch(e){status(e&&e.code==='conflict'?'Updated elsewhere — reloading':'Could not save ('+(e&&e.code||'error')+')')}
 }
 
+/* ---------- receipt photos ---------- */
+let assets=null;
+function tx(db,mode,fn){return new Promise((res,rej)=>{const t=db.transaction('rc',mode);const q=fn(t.objectStore('rc'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})}
+let idbP=null;
+function idb(){if(!idbP)idbP=new Promise((res,rej)=>{const r=indexedDB.open('resibo',1);r.onupgradeneeded=()=>r.result.createObjectStore('rc');r.onsuccess=()=>res(r.result);r.onerror=()=>{idbP=null;rej(r.error)}});return idbP}
+const RC={
+ can(){return EMB?!!assets:'indexedDB' in window},
+ async put(blob){
+  if(EMB){if(!assets)throw new Error('noassets');const r=await assets.upload(blob,{type:'image/jpeg'});return 'a:'+r.id}
+  const k=rid()+rid();await tx(await idb(),'readwrite',s=>s.put(blob,k));return 'i:'+k},
+ async blob(ref){if(ref.startsWith('i:'))return await tx(await idb(),'readonly',s=>s.get(ref.slice(2)))||null;return null},
+ async url(ref){if(!ref)return '';if(ref.startsWith('a:'))return '/_blob/'+ref.slice(2);try{const b=await RC.blob(ref);return b?URL.createObjectURL(b):''}catch(e){return ''}},
+ async del(ref){if(!ref)return;try{if(ref.startsWith('a:')){if(assets)await assets.delete(ref.slice(2))}else await tx(await idb(),'readwrite',s=>s.delete(ref.slice(2)))}catch(e){}},
+ img(ref){return RC.url(ref).then(u=>new Promise(res=>{if(!u)return res(null);const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=u}))}
+};
+const RCIC='<svg class="rcic" width="13" height="13" viewBox="0 0 28 28" aria-label="Receipt photo saved"><path d="M6 3h16v22l-2.7-2-2.6 2-2.7-2-2.7 2-2.6-2L6 25z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>';
+
 /* ---------- main screen ---------- */
 function render(){
  const items=S.expenses.filter(inRange).sort((a,b)=>b.date.localeCompare(a.date)||b.t-a.t);
@@ -141,7 +167,7 @@ function render(){
  let html='',cur='';
  items.forEach(e=>{if(e.date!==cur){cur=e.date;const dt=items.filter(x=>x.date===cur).reduce((a,x)=>a+x.amount,0);html+=`<div class="day"><span>${esc(dayLabel(cur))}</span><span class="mono">${esc(peso(dt))}</span></div>`}
   const c=colOf(e.col);
-  html+=`<button class="row" data-id="${esc(e.id)}"><span class="dot" style="background:${c[2]}"></span><span><b>${esc(e.purpose||e.merchant||c[1])}</b><small>${esc(c[1])}${e.merchant?' · '+esc(e.merchant):''}</small></span><span class="mono">${esc(peso(e.amount))}</span></button>`});
+  html+=`<button class="row" data-id="${esc(e.id)}"><span class="dot" style="background:${c[2]}"></span><span><b>${esc(e.purpose||e.merchant||c[1])}</b><small>${e.img?RCIC:''}${esc(c[1])}${e.merchant?' · '+esc(e.merchant):''}</small></span><span class="mono">${esc(peso(e.amount))}</span></button>`});
  $('#list').innerHTML=html||`<p class="empty">Tap <b>Scan receipt</b> to add your first one.</p>`;
  document.querySelectorAll('.row').forEach(r=>r.onclick=()=>openForm(S.expenses.find(e=>e.id===r.dataset.id)));
 }
@@ -150,7 +176,9 @@ const shift=d=>{const [y,m]=month.split('-').map(Number);const n=new Date(y,m-1+
 $('#prev').onclick=()=>shift(-1);$('#next').onclick=()=>shift(1);
 
 /* ---------- entry form ---------- */
-let editing=null,scanning=false;
+let editing=null,scanning=false,pendRc=null,rcRemoved=false,thumbUrl='';
+function setThumb(u){if(thumbUrl.startsWith('blob:')&&thumbUrl!==u)URL.revokeObjectURL(thumbUrl);thumbUrl=u||'';$('#pimg').src=thumbUrl;$('#pimg').classList.toggle('hide',!thumbUrl)}
+function showRc(has,msg){$('#pv').classList.toggle('hide',!has);$('#attach').classList.toggle('hide',has||!RC.can());$('#pmsg').textContent=msg||'';$('.rbtns').classList.toggle('hide',!has)}
 function purposes(){const seen=new Set(),out=[];[...S.expenses].sort((a,b)=>b.t-a.t).forEach(e=>{const p=(e.purpose||'').trim();if(p&&!seen.has(p.toLowerCase())){seen.add(p.toLowerCase());out.push(p)}});return out.slice(0,15)}
 function openForm(e,fromScan){
  editing=e||null;$('#sh').textContent=e?'Edit entry':'New entry';
@@ -158,14 +186,21 @@ function openForm(e,fromScan){
  $('#fp').value=e?e.purpose:S.lastPurpose||'';$('#fm').value=e?.merchant||'';setPick(e?.col||'others');
  $('#plist').innerHTML=purposes().map(p=>`<option value="${esc(p)}">`).join('');
  $('#delb').classList.toggle('hide',!e);$('#raw').classList.add('hide');
- if(!fromScan)$('#pv').classList.add('hide');
+ pendRc=null;rcRemoved=false;setThumb('');cropShow(false);
+ if(e&&e.img){showRc(true,'Receipt photo saved.');RC.url(e.img).then(u=>{if(editing===e)setThumb(u)})}else showRc(false);
  $('#ov').classList.add('on');
 }
-function closeForm(){$('#ov').classList.remove('on');scanning=false;const u=$('#pimg').src;if(u.startsWith('blob:'))URL.revokeObjectURL(u)}
+function closeForm(){$('#ov').classList.remove('on');scanning=false;pendRc=null;setThumb('');cropShow(false)}
 $('#cancel').onclick=closeForm;$('#manual').onclick=()=>openForm(null);
-$('#f').onsubmit=ev=>{ev.preventDefault();
+$('#f').onsubmit=async ev=>{ev.preventDefault();
  const amt=Math.round(parseFloat($('#fa').value)*100)/100;if(!(amt>=0))return;
  const rec={date:$('#fd').value||today(),amount:amt,purpose:$('#fp').value.trim(),merchant:$('#fm').value.trim(),col:pick};
+ let img=editing?.img||'';
+ if(pendRc){const sb=$('#save');sb.disabled=true;sb.textContent='Saving photo…';
+  try{const ref=await RC.put(pendRc);if(img)RC.del(img);img=ref}catch(e){status('The receipt photo couldn’t be saved — the entry was saved without it')}
+  finally{sb.disabled=false;sb.textContent='Save'}}
+ else if(rcRemoved&&img){RC.del(img);img=''}
+ rec.img=img;
  if(editing)Object.assign(editing,rec);else S.expenses.push({id:rid(),t:Date.now(),note:'',...rec});
  if(rec.purpose)S.lastPurpose=rec.purpose;
  if(!inRange(rec)){month=rec.date.slice(0,7);const d=+rec.date.slice(8);if(half!=='month')half=d<=15?'h1':'h2'}
@@ -173,7 +208,7 @@ $('#f').onsubmit=ev=>{ev.preventDefault();
 };
 let removed=null,tT=null;
 $('#delb').onclick=()=>{if(!editing)return;removed=editing;S.expenses=S.expenses.filter(x=>x!==editing);closeForm();render();
- $('#tmsg').textContent='Entry deleted';$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>{$('#toast').classList.remove('on');removed=null;persist()},5000)};
+ $('#tmsg').textContent='Entry deleted';$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>{$('#toast').classList.remove('on');if(removed&&removed.img)RC.del(removed.img);removed=null;persist()},5000)};
 $('#undo').onclick=()=>{clearTimeout(tT);if(removed){S.expenses.push(removed);removed=null}$('#toast').classList.remove('on');render()};
 
 /* ---------- settings ---------- */
@@ -211,7 +246,7 @@ function renderReport(){
  <tbody>${body}${Array(pad).fill('<tr>'+'<td>&nbsp;</td>'.repeat(13)+'</tr>').join('')}</tbody>
  <tfoot><tr><td colspan="2">TOTAL</td>${KEYS.map(k=>td(tot[k])).join('')}<td class="n b">${esc(num(tot.total))}</td></tr></tfoot>`;
 }
-$('#openrep').onclick=()=>{renderReport();$('#rov').classList.add('on')};
+$('#openrep').onclick=()=>{renderReport();const n=rcEntries().length;$('#rcnt').textContent='('+n+' photo'+(n===1?'':'s')+')';$('#rinc').parentNode.classList.toggle('hide',!n);$('#rov').classList.add('on')};
 $('#rclose').onclick=()=>$('#rov').classList.remove('on');
 
 /* one page of the form, 13 x 8.5 in landscape (long bond) at 300 dpi */
@@ -266,9 +301,27 @@ function reportPages(){/* call after await logoReady */
 }
 let pdfP=null;
 function loadPdf(){if(window.jspdf)return Promise.resolve();if(pdfP)return pdfP;pdfP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=res;s.onerror=()=>{pdfP=null;rej(new Error('offline'))};document.head.appendChild(s)});return pdfP}
+const rcEntries=()=>S.expenses.filter(e=>inRange(e)&&e.img).sort((a,b)=>a.date.localeCompare(b.date)||a.t-b.t);
 async function pdfBlob(){
  await logoReady;await loadPdf();const doc=new window.jspdf.jsPDF({orientation:'landscape',unit:'in',format:[8.5,13],compress:true});
  reportPages().forEach((c,i)=>{if(i)doc.addPage([8.5,13],'landscape');doc.addImage(c.toDataURL('image/jpeg',0.92),'JPEG',0,0,13,8.5)});
+ if($('#rinc').checked){
+  const list=rcEntries(),per=4,M=.4,G=.25,cw=(13-2*M-G*(per-1))/per,top=1.3,ch=8.5-M-top-.15;
+  const pages=Math.ceil(list.length/per);
+  for(let p=0;p<pages;p++){
+   doc.addPage([8.5,13],'landscape');
+   doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text('RECEIPTS',M,M+.25);
+   doc.setFont('helvetica','normal');doc.setFontSize(10);
+   doc.text([S.settings.name,periodLabel()].filter(Boolean).join('  ·  ')+(pages>1?'   (page '+(p+1)+' of '+pages+')':''),13-M,M+.25,{align:'right'});
+   doc.setLineWidth(.01);doc.line(M,M+.4,13-M,M+.4);
+   for(let j=0;j<per;j++){const e=list[p*per+j];if(!e)break;const x0=M+j*(cw+G);
+    doc.setFont('helvetica','bold');doc.setFontSize(10);doc.text(shortD(e.date)+'  ·  '+colOf(e.col)[1]+'  ·  P '+num(e.amount),x0,top-.2);
+    doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.text(doc.splitTextToSize(e.purpose||e.merchant||'',cw)[0]||'',x0,top-.04);
+    const im=await RC.img(e.img);
+    if(im){const c=scaled((()=>{const t=document.createElement('canvas');t.width=im.naturalWidth;t.height=im.naturalHeight;t.getContext('2d').drawImage(im,0,0);return t})(),1400);
+     const k=Math.min(cw/c.width,ch/c.height),w=c.width*k,h=c.height*k;doc.addImage(c.toDataURL('image/jpeg',.82),'JPEG',x0+(cw-w)/2,top+.05,w,h);doc.rect(x0+(cw-w)/2,top+.05,w,h)}
+    else{doc.rect(x0,top+.05,cw,1);doc.text('Photo not available',x0+.1,top+.6)}}
+  }}
  return doc.output('blob');
 }
 const fname=ext=>{const [a,b]=range();return 'Expense Report '+a+' to '+b+'.'+ext};
@@ -309,11 +362,6 @@ async function askClaude(blob){
 let tessP=null,worker=null,onProg=()=>{};
 function loadTess(){if(tessP)return tessP;tessP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=res;s.onerror=()=>{tessP=null;rej(new Error('offline'))};document.head.appendChild(s)});return tessP}
 async function getWorker(){if(worker)return worker;await loadTess();worker=await Tesseract.createWorker('eng',1,{logger:m=>onProg(m)});return worker}
-function loadImg(file,max,gray){return new Promise((res,rej)=>{const img=new Image(),u=URL.createObjectURL(file);
- img.onload=()=>{const k=Math.min(gray?2:1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
-  const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
-  if(gray){const d=x.getImageData(0,0,c.width,c.height),p=d.data;for(let i=0;i<p.length;i+=4){let g=.299*p[i]+.587*p[i+1]+.114*p[i+2];g=(g-128)*1.5+138;g=g<0?0:g>255?255:g;p[i]=p[i+1]=p[i+2]=g}x.putImageData(d,0,0)}
-  URL.revokeObjectURL(u);res(c)};img.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('image'))};img.src=u})}
 function fill(r){
  if(r.merchant)$('#fm').value=String(r.merchant).slice(0,60)+(r.note?' – '+String(r.note).slice(0,50):'');
  const tot=parseFloat(String(r.total??'').replace(/[^0-9.]/g,''));if(tot>=0)$('#fa').value=tot.toFixed(2);
@@ -321,24 +369,86 @@ function fill(r){
  if(KEYS.includes(r.column))setPick(r.column);
  return [!r.merchant&&'store',!(tot>=0)&&'total',!r.date&&'date'].filter(Boolean);
 }
-async function onFile(ev){
- const file=ev.target.files[0];ev.target.value='';if(!file)return;
- openForm(null,true);$('#pv').classList.remove('hide');$('#pimg').src=URL.createObjectURL(file);
+/* crop */
+let src=null,box=[0,0,1,1],cropFor='scan';
+function cropShow(on){$('#crop').classList.toggle('hide',!on);$('#f').classList.toggle('hide',on);if(on){$('#pv').classList.add('hide');$('#attach').classList.add('hide')}}
+function fileCanvas(file,max){return new Promise((res,rej)=>{const img=new Image(),u=URL.createObjectURL(file);
+ img.onload=()=>{const k=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c)};
+ img.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('image'))};img.src=u})}
+function rot90(c){const o=document.createElement('canvas');o.width=c.height;o.height=c.width;const x=o.getContext('2d');x.translate(o.width,0);x.rotate(Math.PI/2);x.drawImage(c,0,0);return o}
+function autoBox(c){
+ const w=160,h=Math.max(1,Math.round(c.height*w/c.width)),t=document.createElement('canvas');t.width=w;t.height=h;const x=t.getContext('2d');x.drawImage(c,0,0,w,h);
+ const p=x.getImageData(0,0,w,h).data,L=new Float32Array(w*h);let sum=0,mx=0;
+ for(let i=0;i<w*h;i++){const v=.299*p[i*4]+.587*p[i*4+1]+.114*p[i*4+2];L[i]=v;sum+=v;if(v>mx)mx=v}
+ const th=Math.max(sum/(w*h),mx*.72),cols=new Array(w).fill(0),rows=new Array(h).fill(0);
+ for(let y=0;y<h;y++)for(let x2=0;x2<w;x2++)if(L[y*w+x2]>th){cols[x2]++;rows[y]++}
+ const span=(a,n,f)=>{let s0=-1,e0=-1;for(let i=0;i<a.length;i++)if(a[i]>n*f){if(s0<0)s0=i;e0=i}return [s0,e0]};
+ const [x0,x1]=span(cols,h,.25),[y0,y1]=span(rows,w,.25);
+ if(x0<0||y0<0)return [.03,.03,.97,.97];
+ const b=[Math.max(0,x0/w-.02),Math.max(0,y0/h-.02),Math.min(1,(x1+1)/w+.02),Math.min(1,(y1+1)/h+.02)];
+ const area=(b[2]-b[0])*(b[3]-b[1]);return area<.12||area>.97?[.03,.03,.97,.97]:b;
+}
+function drawCrop(){
+ const cv=$('#ccv'),wrap=$('#cwrap');const maxW=Math.max(200,wrap.parentNode.clientWidth-28),maxH=Math.max(240,innerHeight*.56);
+ const k=Math.min(maxW/src.width,maxH/src.height);cv.width=Math.round(src.width*k);cv.height=Math.round(src.height*k);
+ const x=cv.getContext('2d');x.drawImage(src,0,0,cv.width,cv.height);
+ const [a,b,c,d]=box,W=cv.width,H=cv.height;x.fillStyle='rgba(0,0,0,.55)';
+ x.fillRect(0,0,W,b*H);x.fillRect(0,d*H,W,H-d*H);x.fillRect(0,b*H,a*W,(d-b)*H);x.fillRect(c*W,b*H,W-c*W,(d-b)*H);
+ const cb=$('#cbox').style;cb.left=(14+a*W)+'px';cb.top=(14+b*H)+'px';cb.width=((c-a)*W)+'px';cb.height=((d-b)*H)+'px';
+}
+{let drag=null;const wrap=$('#cwrap');
+ wrap.addEventListener('pointerdown',e=>{if(!src)return;const r=$('#ccv').getBoundingClientRect();const c=e.target.dataset&&e.target.dataset.c;
+  const px=(e.clientX-r.left)/r.width,py=(e.clientY-r.top)/r.height;
+  if(!c&&!(px>box[0]&&px<box[2]&&py>box[1]&&py<box[3]))return;
+  drag={c:c||'move',px,py,b:box.slice(),r};wrap.setPointerCapture(e.pointerId);e.preventDefault()});
+ wrap.addEventListener('pointermove',e=>{if(!drag)return;const r=drag.r,dx=(e.clientX-r.left)/r.width-drag.px,dy=(e.clientY-r.top)/r.height-drag.py,b=drag.b.slice(),m=.08,cl=v=>Math.min(1,Math.max(0,v));
+  if(drag.c==='move'){const w=b[2]-b[0],h=b[3]-b[1];b[0]=Math.min(1-w,Math.max(0,b[0]+dx));b[1]=Math.min(1-h,Math.max(0,b[1]+dy));b[2]=b[0]+w;b[3]=b[1]+h}
+  else{if(drag.c.includes('w'))b[0]=Math.min(cl(b[0]+dx),b[2]-m);if(drag.c.includes('e'))b[2]=Math.max(cl(b[2]+dx),b[0]+m);if(drag.c.includes('n'))b[1]=Math.min(cl(b[1]+dy),b[3]-m);if(drag.c.includes('s'))b[3]=Math.max(cl(b[3]+dy),b[1]+m)}
+  box=b;drawCrop()});
+ const end=()=>{drag=null};wrap.addEventListener('pointerup',end);wrap.addEventListener('pointercancel',end);
+ addEventListener('resize',()=>{if(src&&!$('#crop').classList.contains('hide'))drawCrop()})}
+function cutCanvas(){const [a,b,c,d]=box,sx=Math.round(a*src.width),sy=Math.round(b*src.height),sw=Math.max(1,Math.round((c-a)*src.width)),sh=Math.max(1,Math.round((d-b)*src.height));
+ const o=document.createElement('canvas');o.width=sw;o.height=sh;o.getContext('2d').drawImage(src,sx,sy,sw,sh,0,0,sw,sh);return o}
+function scaled(c,max,up){const k=up?max/Math.max(c.width,c.height):Math.min(1,max/Math.max(c.width,c.height));if(k===1)return c;const o=document.createElement('canvas');o.width=Math.round(c.width*k);o.height=Math.round(c.height*k);o.getContext('2d').drawImage(c,0,0,o.width,o.height);return o}
+function grayed(c){const o=scaled(c,Math.min(2200,Math.max(c.width,c.height)*2),true),x=o.getContext('2d'),d=x.getImageData(0,0,o.width,o.height),p=d.data;
+ for(let i=0;i<p.length;i+=4){let g=.299*p[i]+.587*p[i+1]+.114*p[i+2];g=(g-128)*1.5+138;g=g<0?0:g>255?255:g;p[i]=p[i+1]=p[i+2]=g}x.putImageData(d,0,0);return o}
+const jpeg=(c,q)=>new Promise(r=>c.toBlob(r,'image/jpeg',q));
+async function startCrop(file,mode){
+ cropFor=mode;
+ try{src=await fileCanvas(file,2400)}catch(e){status('Couldn’t open that photo');if(mode==='scan')closeForm();return}
+ box=autoBox(src);cropShow(true);requestAnimationFrame(drawCrop);
+}
+$('#crot').onclick=()=>{src=rot90(src);box=autoBox(src);drawCrop()};
+$('#cfull').onclick=()=>{box=[0,0,1,1];finishCrop()};
+$('#cok').onclick=()=>finishCrop();
+$('#ccancel').onclick=()=>{src=null;if(cropFor==='scan'&&!editing){closeForm();return}cropShow(false);
+ const has=!!pendRc||(!!editing?.img&&!rcRemoved);showRc(has,has?(pendRc?'New receipt photo — tap Save.':'Receipt photo saved.'):'')};
+async function finishCrop(){
+ const cut=cutCanvas();src=null;cropShow(false);
+ pendRc=await jpeg(scaled(cut,1400),.8);rcRemoved=false;setThumb(URL.createObjectURL(pendRc));
+ showRc(true,RC.can()?'':'Photos can’t be saved in this view.');
+ if(cropFor==='scan')readReceipt(cut);else $('#pmsg').textContent='New receipt photo — tap Save.';
+}
+$('#rdel').onclick=()=>{if(pendRc)pendRc=null;else rcRemoved=true;setThumb('');showRc(false)};
+$('#rview').onclick=()=>{if(!thumbUrl)return;$('#vimg').src=thumbUrl;$('#vov').classList.add('on')};
+$('#vclose').onclick=()=>$('#vov').classList.remove('on');
+$('#vov').onclick=e=>{if(e.target.id==='vov'||e.target.classList.contains('viewer'))$('#vov').classList.remove('on')};
+$('#ratt').onchange=ev=>{const f=ev.target.files[0];ev.target.value='';if(f)startCrop(f,'attach')};
+
+async function readReceipt(cut){
  const msg=$('#pmsg'),bar=$('#pbar');scanning=true;const say=t=>msg.innerHTML='<span class="spin"></span>'+esc(t);
  const done=miss=>{msg.textContent=miss.length?'Couldn’t find the '+miss.join(', ')+' — please fill '+(miss.length>1?'them':'it')+' in.':'Done — check the amount, date and column, then Save.'};
  $('#save').disabled=true;
  try{
   if(EMB){
    if(!sample){msg.innerHTML='<span class="err">Receipt reading isn’t available here — fill in the details below.</span>';return}
-   say('Reading receipt…');const c=await loadImg(file,1600,false);const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
-   const r=await askClaude(blob);if(!scanning)return;
-   if(!r||r.error){msg.innerHTML='<span class="err">Couldn’t find a receipt in that photo. Enter it below or try a clearer shot.</span>';return}
+   say('Reading receipt…');const r=await askClaude(await jpeg(scaled(cut,1600),.85));if(!scanning)return;
+   if(!r||r.error){msg.innerHTML='<span class="err">Couldn’t read a receipt in that photo. Enter it below or try a clearer shot.</span>';return}
    done(fill(r));
   }else{
    say(worker?'Reading receipt…':'Getting the scanner ready (first time only)…');bar.classList.remove('hide');bar.firstChild.style.width='0';
    onProg=m=>{if(m.status==='recognizing text'){say('Reading receipt…');bar.firstChild.style.width=Math.round(m.progress*100)+'%'}};
-   const [w,c]=await Promise.all([getWorker(),loadImg(file,2000,true)]);
-   const {data}=await w.recognize(c);if(!scanning)return;
+   const w=await getWorker();const {data}=await w.recognize(grayed(cut));if(!scanning)return;
    const r=P.parseReceipt(data.text);
    $('#rawt').textContent=data.text;$('#raw').classList.remove('hide');
    done(fill({merchant:r.merchant,total:r.total,date:r.date,column:r.column}));
@@ -349,17 +459,25 @@ async function onFile(ev){
   if(c==='not_granted')sample=null;
  }finally{$('#save').disabled=false;bar.classList.add('hide')}
 }
+function onFile(ev){const file=ev.target.files[0];ev.target.value='';if(!file)return;openForm(null,true);startCrop(file,'scan')}
 $('#cam').onchange=onFile;$('#gal').onchange=onFile;
 
 /* ---------- backup ---------- */
-$('#backup').onclick=()=>deliver('resibo-backup-'+today()+'.json',new Blob([JSON.stringify(S)],{type:'application/json'}));
+const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.onerror=()=>r('');f.readAsDataURL(b)});
+$('#backup').onclick=async()=>{
+ const out=JSON.parse(JSON.stringify(S));
+ if(!EMB){out.receipts={};for(const e of S.expenses)if(e.img&&e.img.startsWith('i:')){try{const b=await RC.blob(e.img);if(b)out.receipts[e.img]=await b64(b)}catch(x){}}}
+ deliver('resibo-backup-'+today()+'.json',new Blob([JSON.stringify(out)],{type:'application/json'}))};
 let pending=null;
 $('#restore').onchange=async ev=>{const f=ev.target.files[0];ev.target.value='';if(!f)return;
- try{const d=JSON.parse(await f.text());if(!Array.isArray(d.expenses))throw 0;pending=migrate(d);
+ try{const d=JSON.parse(await f.text());if(!Array.isArray(d.expenses))throw 0;pending=migrate(d);pending._rc=d.receipts&&typeof d.receipts==='object'?d.receipts:{};
   $('#cmsg').textContent='This backup has '+pending.expenses.length+' entries. It will replace the '+S.expenses.length+' here.';$('#cov').classList.add('on')}
  catch(e){status('That file isn’t a Resibo backup')}};
 $('#cno').onclick=()=>{pending=null;$('#cov').classList.remove('on')};
-$('#cyes').onclick=()=>{if(pending){S=pending;pending=null;persist();render();status('Backup restored')}$('#cov').classList.remove('on')};
+$('#cyes').onclick=async()=>{$('#cov').classList.remove('on');if(!pending)return;const p=pending,rc=p._rc||{};delete p._rc;pending=null;
+ if(!EMB){try{const db=await idb();await tx(db,'readwrite',s=>s.clear());
+  for(const e of p.expenses)if(e.img&&e.img.startsWith('i:')){const d=rc[e.img];if(typeof d==='string'&&/^data:image\/(jpeg|png);base64,/.test(d)){const b=await (await fetch(d)).blob();await tx(db,'readwrite',s=>s.put(b,e.img.slice(2)))}else e.img=''}}catch(x){p.expenses.forEach(e=>e.img='')}}
+ S=p;persist();render();status('Backup restored')};
 
 /* ---------- boot ---------- */
 loadLogo();
@@ -367,7 +485,7 @@ $('#where').textContent=EMB?'Your entries are saved with this page.':'Your entri
 render();
 if(EMB){(async()=>{
  const W=window.claude;if(!W||!W.use){$('#where').textContent='Saving isn’t available in this view.';return}
- [art,sample,dl]=await Promise.all(['artifact','sample','downloads'].map(n=>W.use(n).catch(()=>null)));
+ [art,sample,dl,assets]=await Promise.all(['artifact','sample','downloads','assets'].map(n=>W.use(n).catch(()=>null)));
  if(sample){try{const l=await sample.limits();if(!l||!l.images)sample=null}catch(e){}}
  if(!art)$('#where').textContent='Saving isn’t available in this view.';
 })()}else{
