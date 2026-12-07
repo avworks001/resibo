@@ -48,7 +48,7 @@ const SHELL=`
   <div class="tot"><span>GRAND TOTAL</span><div class="mono" id="total"></div></div>
   <div class="sub"><span id="count"></span><span id="plabel"></span></div>
   <div class="dash"></div>
-  <button class="btn wide" id="openrep">View expense report</button>
+  <div class="two"><button class="btn" id="openrep">Expense report</button><button class="btn" id="opengal">Receipts</button></div>
  </div>
  <div class="acts">
   <label class="btn main" for="cam"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>Scan receipt</label>
@@ -110,7 +110,10 @@ const SHELL=`
  <div class="sbtns"><button class="btn" id="rimg">Save as image</button><button class="btn" id="rcsv">Save as CSV</button></div>
 </div></div>
 
-<div class="ov full dark" id="vov"><div class="viewer"><button class="ib" id="vclose" aria-label="Close">✕</button><img id="vimg" alt="Receipt photo"></div></div>
+<div class="ov full" id="gov"><div class="sheet rep" role="dialog" aria-modal="true" aria-labelledby="gh">
+ <div class="rbar"><h3 id="gh">Receipts</h3><button class="ib" id="gclose" aria-label="Close">✕</button></div>
+ <p class="note gsub" id="gsub"></p><div class="glist" id="glist"></div></div></div>
+<div class="ov full dark" id="vov"><div class="viewer"><button class="ib" id="vclose" aria-label="Close">✕</button><img id="vimg" alt="Receipt photo"><div class="vbar hide" id="vbar"><span id="vcap"></span><button class="btn" id="vopen">Open entry</button></div></div></div>
 <div class="ov" id="cov"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ch"><h3 id="ch">Restore backup?</h3>
  <p id="cmsg"></p><div class="sbtns"><button type="button" class="btn" id="cno">Cancel</button><button type="button" class="btn main" id="cyes">Replace my data</button></div></div></div>
 <div class="toast" id="toast"><span id="tmsg"></span><button id="undo">Undo</button></div>`;
@@ -168,6 +171,7 @@ function render(){
  items.forEach(e=>{if(e.date!==cur){cur=e.date;const dt=items.filter(x=>x.date===cur).reduce((a,x)=>a+x.amount,0);html+=`<div class="day"><span>${esc(dayLabel(cur))}</span><span class="mono">${esc(peso(dt))}</span></div>`}
   const c=colOf(e.col);
   html+=`<button class="row" data-id="${esc(e.id)}"><span class="dot" style="background:${c[2]}"></span><span><b>${esc(e.purpose||e.merchant||c[1])}</b><small>${e.img?RCIC:''}${esc(c[1])}${e.merchant?' · '+esc(e.merchant):''}</small></span><span class="mono">${esc(peso(e.amount))}</span></button>`});
+ const nrc=items.filter(e=>e.img).length;$('#opengal').textContent=nrc?'Receipts ('+nrc+')':'Receipts';
  $('#list').innerHTML=html||`<p class="empty">Tap <b>Scan receipt</b> to add your first one.</p>`;
  document.querySelectorAll('.row').forEach(r=>r.onclick=()=>openForm(S.expenses.find(e=>e.id===r.dataset.id)));
 }
@@ -430,7 +434,28 @@ async function finishCrop(){
  if(cropFor==='scan')readReceipt(cut);else $('#pmsg').textContent='New receipt photo — tap Save.';
 }
 $('#rdel').onclick=()=>{if(pendRc)pendRc=null;else rcRemoved=true;setThumb('');showRc(false)};
-$('#rview').onclick=()=>{if(!thumbUrl)return;$('#vimg').src=thumbUrl;$('#vov').classList.add('on')};
+$('#rview').onclick=()=>{if(!thumbUrl)return;$('#vbar').classList.add('hide');$('#vimg').src=thumbUrl;$('#vov').classList.add('on')};
+/* receipts gallery */
+let galUrls=[],vEntry=null,galToken=0;
+function closeGallery(){galToken++;$('#gov').classList.remove('on');galUrls.forEach(u=>URL.revokeObjectURL(u));galUrls=[]}
+async function openGallery(){
+ const tok=++galToken;galUrls.forEach(u=>URL.revokeObjectURL(u));galUrls=[];
+ const list=S.expenses.filter(e=>inRange(e)&&e.img).sort((a,b)=>b.date.localeCompare(a.date)||b.t-a.t);
+ $('#gsub').textContent=periodLabel()+' · '+list.length+(list.length===1?' photo':' photos')+' · tap a photo to enlarge';
+ const g=$('#glist');
+ g.innerHTML=list.length?list.map(e=>`<button class="gtile" data-id="${esc(e.id)}"><span class="gimg"><img alt="Receipt, ${esc(shortD(e.date))}"></span><b class="mono">${esc(peso(e.amount))}</b><small>${esc(shortD(e.date))} · ${esc(colOf(e.col)[1])}</small><small>${esc(e.purpose||e.merchant||'')}</small></button>`).join('')
+  :`<p class="empty">No receipt photos for ${esc(periodLabel())}.<br>Scan a receipt, or open an entry and tap <b>Attach receipt photo</b>.</p>`;
+ $('#gov').classList.add('on');
+ for(const t of g.querySelectorAll('.gtile')){
+  const e=S.expenses.find(x=>x.id===t.dataset.id);if(!e)continue;
+  const u=await RC.url(e.img);if(tok!==galToken){if(u.startsWith('blob:'))URL.revokeObjectURL(u);return}
+  if(u.startsWith('blob:'))galUrls.push(u);
+  const im=t.querySelector('img');if(u){im.src=u;im.onerror=()=>t.querySelector('.gimg').classList.add('miss')}else t.querySelector('.gimg').classList.add('miss');
+  t.onclick=()=>{if(!u)return;vEntry=e;$('#vimg').src=u;$('#vcap').textContent=shortD(e.date)+' · '+peso(e.amount)+(e.purpose?' · '+e.purpose:'');$('#vbar').classList.remove('hide');$('#vov').classList.add('on')};
+ }
+}
+$('#opengal').onclick=openGallery;$('#gclose').onclick=closeGallery;
+$('#vopen').onclick=()=>{const e=vEntry;$('#vov').classList.remove('on');closeGallery();if(e&&S.expenses.includes(e))openForm(e)};
 $('#vclose').onclick=()=>$('#vov').classList.remove('on');
 $('#vov').onclick=e=>{if(e.target.id==='vov'||e.target.classList.contains('viewer'))$('#vov').classList.remove('on')};
 $('#ratt').onchange=ev=>{const f=ev.target.files[0];ev.target.value='';if(f)startCrop(f,'attach')};
