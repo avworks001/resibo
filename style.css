@@ -172,3 +172,14 @@ label.lay{font-size:14px;margin:8px 0 6px}
 .asup .long{margin:0 0 16px;font-size:13.5px;color:#c4cdd5}
 .asup .btn{width:100%;margin-top:8px;text-decoration:none}
 #aqr{background:transparent;color:#fff;border-color:#5a6670}
+.dlist{padding-left:18px;margin:8px 0 16px}.dlist li{margin:6px 0;font-size:15px}
+.drows{margin:4px 0 8px}
+#dov .btn.wide{width:100%}
+#ddis{margin-top:4px}
+.bk{display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 10px 10px 14px;border-radius:12px;background:light-dark(#fff4c2,#3a3212);color:light-dark(#3d3000,#ffe58a);border:1px solid light-dark(#f0d466,#6b5a1c);font-size:14.5px;font-weight:600}
+.bk svg{flex:none}.bk span{flex:1;min-width:0}
+.bk .btn{flex:none;min-height:42px;padding:8px 14px;background:var(--top);color:#fff;border-color:var(--top);font-size:14.5px}
+.bh{margin:18px 0 8px;font-size:16px}.bh:first-child{margin-top:4px}
+.bsub{margin:14px 0 8px;font-size:14px}
+.note.left{text-align:left;margin:8px 0}
+#dov .laysel button{flex:1 1 auto}

@@ -1,10 +1,11 @@
-const V='resibo-1.9';
-const SHELL=['./','index.html','style.css','parse.js','app.js','manifest.json','icon-192.png','icon-512.png'];
+const V='resibo-2.1';
+const SHELL=['./','index.html','style.css','config.js','parse.js','app.js','manifest.json','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{
   const r=e.request;if(r.method!=='GET')return;
   const u=new URL(r.url);
+  if(/googleapis\.com|accounts\.google\.com|gstatic\.com\/_\/|googleusercontent/.test(u.host)&&!/fonts\./.test(u.host))return;
   if(u.origin===location.origin){ // app files: network first so updates arrive, cache when offline
     e.respondWith(fetch(r).then(res=>{const c=res.clone();caches.open(V).then(x=>x.put(r,c));return res}).catch(()=>caches.match(r,{ignoreSearch:true}).then(m=>m||caches.match('index.html'))));
   }else if(/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.(googleapis|gstatic)\.com|tessdata/.test(u.host+u.pathname)){ // scanner + fonts: cache first

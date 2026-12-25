@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resibo Expense Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: practical, quick, a pocket tool used at the checkout counter
+   IDEA: a till receipt roll — each month prints as one long receipt
+   PICTURE: the month's receipt card with its big printed TOTAL and budget tear-line
+   COLOUR and TYPE: slate ink ground, paper white, highlighter yellow accent; Archivo + JetBrains Mono figures
+   LAYOUT: one phone column; receipt card on top, scan actions, category bars, then itemised days */
+:root{color-scheme:light dark;--bg:light-dark(#e6eaee,#0d1216);--ink:light-dark(#141b22,#e9eef2);--mute:light-dark(#5b6670,#93a0ab);--paper:light-dark(#ffffff,#1a2229);--line:light-dark(#d5dbe0,#2b353e);--top:#16202a;--hi:#ffd23f;--hiInk:#1a1400;--bad:light-dark(#c23b3b,#ff7a7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+header.top{background:var(--top);color:#fff;padding:18px max(5vw,16px) 70px}
+.brand{display:flex;align-items:center;gap:10px;max-width:980px;margin:0 auto;font-weight:800;font-size:20px}
+.brand svg{flex:none}
+.brand small{font-weight:400;color:#a9b6c1;font-size:14px;margin-left:auto}
+main{max-width:980px;margin:-56px auto 0;padding:0 max(4vw,12px) 32px;display:grid;gap:22px}
+@media(min-width:860px){main{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}}
+.paper{position:relative;background:var(--paper);border-radius:6px 6px 0 0;padding:20px 22px 26px;box-shadow:0 10px 30px rgb(0 0 0/.18);margin-bottom:8px}
+.paper::after{content:"";position:absolute;left:0;right:0;bottom:-8px;height:8px;background:linear-gradient(135deg,var(--paper) 50%,transparent 50%) 0 0/16px 16px repeat-x,linear-gradient(225deg,var(--paper) 50%,transparent 50%) 0 0/16px 16px repeat-x}
+.mnav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mnav b{font-size:18px}
+.ib{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:20px;cursor:pointer}
+.dash{border-top:2px dashed var(--line);margin:14px 0}
+.tot{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tot span{font-weight:600;letter-spacing:.02em}
+.tot .mono{font-size:clamp(32px,9vw,46px);font-weight:700;line-height:1.05;white-space:nowrap}
+.sub{display:flex;justify-content:space-between;color:var(--mute);font-size:14px;gap:8px;flex-wrap:wrap}
+.meter{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin:10px 0 6px}
+.meter i{display:block;height:100%;background:var(--hi);border-radius:6px;transition:width .5s}
+.meter.over i{background:var(--bad)}
+.linkb{background:none;border:0;color:var(--ink);text-decoration:underline;font:inherit;font-size:14px;cursor:pointer;padding:6px 0;min-height:44px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:600 16px Archivo,sans-serif;cursor:pointer;text-align:center}
+.btn.main{grid-column:1/-1;background:var(--hi);color:var(--hiInk);border-color:var(--hi);font-size:18px;min-height:56px}
+.btn:focus-visible,.ib:focus-visible,input:focus-visible,select:focus-visible,.row:focus-visible{outline:3px solid #3b8cff;outline-offset:2px}
+.card{background:var(--paper);border-radius:14px;padding:18px 18px 8px;box-shadow:0 1px 0 var(--line)}
+h2{font-size:17px;margin:0 0 10px}
+.cat{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;margin-bottom:10px}
+.cat .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.cat .bar i{display:block;height:100%}
+.cat .mono{white-space:nowrap;text-align:right}
+.day{color:var(--mute);font-size:13px;font-weight:600;display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:12px 0 4px}
+.row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:10px 0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-height:56px}
+.row .dot{width:10px;height:10px;border-radius:50%}
+.row b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{display:block;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .mono{white-space:nowrap}
+.empty{color:var(--mute);text-align:center;padding:26px 8px 30px}
+.tools{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;padding:8px 0}
+footer{text-align:center;color:var(--mute);font-size:13px;padding:8px 16px 28px}
+.status{font-size:13px;color:var(--mute);text-align:center;min-height:20px}
+.ov{position:fixed;inset:0;background:rgb(0 0 0/.5);display:none;align-items:flex-end;justify-content:center;z-index:9}
+.ov.on{display:flex}
+.sheet{background:var(--paper);width:100%;max-width:520px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
+@media(min-width:600px){.ov{align-items:center}.sheet{border-radius:18px}}
+.sheet h3{margin:0 0 12px;font-size:20px}
+.prev{display:flex;gap:12px;align-items:center;margin-bottom:14px;padding:10px;border-radius:12px;background:var(--bg)}
+.prev img{width:64px;height:84px;object-fit:cover;border-radius:6px;flex:none}
+.spin{width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--ink);border-radius:50%;display:inline-block;vertical-align:-3px;margin-right:6px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}.meter i{transition:none}}
+label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}
+input,select{width:100%;min-height:48px;font:16px Archivo,sans-serif;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sbtns{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}.sbtns .btn{flex:1}
+.del{color:var(--bad)}
+.err{color:var(--bad);font-size:14px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--top);color:#fff;border-radius:12px;padding:10px 12px 10px 16px;display:none;gap:12px;align-items:center;z-index:10;box-shadow:0 6px 20px rgb(0 0 0/.3)}
+.toast.on{display:flex}.toast button{background:var(--hi);color:var(--hiInk);border:0;border-radius:8px;font:600 15px Archivo;padding:8px 12px;min-height:40px;cursor:pointer}
+.hide{display:none!important}
+
+.note{font-size:13px;color:var(--mute);text-align:center;margin:6px 0 0}
+details.raw{margin-top:8px;font-size:13px}details.raw pre{white-space:pre-wrap;max-height:160px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px;font-size:12px}
+.bar2{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:6px}.bar2 i{display:block;height:100%;width:0;background:var(--hi);transition:width .3s}
+.acts label.btn,.tools label.linkb{margin:0;font-size:inherit}.acts label.btn{font-size:16px}.acts label.btn.main{font-size:18px}
+.chips{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.chips button{flex:1;min-height:40px;border-radius:20px;border:1px solid var(--line);background:transparent;color:var(--ink);font:600 14px Archivo,sans-serif;cursor:pointer;padding:6px 10px;white-space:nowrap}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.btn.wide{width:100%;margin-top:2px}
+.colpick{display:flex;flex-wrap:wrap;gap:8px}
+.colpick button{display:flex;align-items:center;gap:6px;min-height:42px;padding:6px 12px;border-radius:21px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:500 14px Archivo,sans-serif;cursor:pointer}
+.colpick button i{width:10px;height:10px;border-radius:50%}
+.colpick button[aria-checked=true]{background:var(--ink);color:var(--paper);border-color:var(--ink);font-weight:700}
+.ov.full .sheet.rep{max-width:1100px;max-height:100vh;height:100%;border-radius:0}
+@media(min-width:600px){.ov.full .sheet.rep{height:auto;max-height:94vh;border-radius:18px}}
+.rbar{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rhead .co{font-weight:700;font-size:16px}
+.rhead dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 16px;margin:8px 0 12px}
+.rhead dt{font-size:12px;color:var(--mute);text-transform:uppercase}.rhead dd{margin:0;font-weight:600;min-height:22px}
+table.form{border-collapse:collapse;font-size:13px;min-width:900px;width:100%;background:#fff;color:#000}
+table.form th,table.form td{border:1px solid #000;padding:5px 6px}
+table.form th{font-size:11px;font-weight:600;text-transform:uppercase;text-align:center;line-height:1.2}
+table.form td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.form td.b,table.form tfoot td{font-weight:700}
+table.form td.pp{max-width:240px}
+table.form td:first-child{white-space:nowrap}
+.scroll{border-radius:6px}
+.tools label.linkb{font-weight:400;font-size:14px;display:flex;align-items:center}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>/* Resibo receipt text parser — turns OCR text into merchant / date / total / category */
+(function (root) {
+  const CATS = ["Groceries", "Dining", "Transport", "Bills & Utilities", "Health", "Shopping", "Home", "Others"];
+  const KEYS = [
+    ["Dining", /jollibee|mcdo|mcdonald|chowking|greenwich|mang inasal|kfc|starbucks|coffee|caf[eé]|restaurant|resto|grill|kitchen|pizza|burger|bakery|bakeshop|tea|milk ?tea|food ?court|max'?s|shakey|yellow cab|army ?navy|bonchon|potato corner|dine ?in|take ?out/i],
+    ["Groceries", /supermarket|grocery|groceries|puregold|savemore|save more|hypermarket|landmark|waltermart|walter mart|metro mart|7-?eleven|ministop|family ?mart|alfamart|lawson|uncle john|dali|market|mart\b|s&r|landers|shopwise|rustan'?s|robinsons supermarket/i],
+    ["Health", /mercury|watsons|southstar|rose ?pharmacy|generika|tgp|the generics|pharma|drug|botika|clinic|hospital|medical|laborator|diagnostic|dental|optical/i],
+    ["Transport", /petron|shell|caltex|seaoil|phoenix|cleanfuel|unioil|total ?energies|gasoline|diesel|fuel|grab|angkas|joyride|toll|easytrip|autosweep|parking|lrt|mrt|bus|taxi/i],
+    ["Bills & Utilities", /meralco|maynilad|manila water|pldt|globe|smart|converge|sky ?cable|cignal|electric|water district|bayad|ecpay|internet|load\b/i],
+    ["Home", /ace hardware|wilcon|handyman|true value|hardware|ikea|our home|mandaue foam|depot|furniture|home ?depot|lumber|electrical/i],
+    ["Shopping", /\bsm\b|uniqlo|h&m|zara|penshoppe|bench|national bookstore|fully booked|department|dept|store|boutique|mall|shopee|lazada|miniso|daiso|japan home/i]
+  ];
+
+  // amount: 1,234.50 / 1 234.50 / 234.50 / 234,50 (OCR) — require 2 decimals
+  const AMT = /(?:^|[^\d])((?:\d{1,3}(?:[,\s]\d{3})+|\d+)[.,]\s?\d{2})(?!\d)/g;
+  const toNum = s => {
+    s = s.replace(/\s/g, "");
+    const last = s.slice(-3);
+    const body = s.slice(0, -3).replace(/[.,]/g, "");
+    return parseFloat(body + "." + last.slice(1));
+  };
+  const amountsIn = line => {
+    const out = []; let m; AMT.lastIndex = 0;
+    while ((m = AMT.exec(line))) out.push(toNum(m[1]));
+    return out.filter(n => isFinite(n));
+  };
+
+  const TOTAL_RX = [
+    /amount\s*due|total\s*amount\s*due|total\s*due/i,
+    /grand\s*total/i,
+    /total\s*amount|net\s*amount|amount\s*payable|total\s*sales?(?!\s*\(?vat)/i,
+    /(^|[^a-z])total([^a-z]|$)/i
+  ];
+  const NOT_TOTAL = /sub\s*-?\s*total|total\s*(items?|qty|quantity|pcs|discount|savings|vat\b)|vatable|vat\s*(exempt|amount|sales)|zero.?rated|change|tender|cash\s*(paid|rec)|items?\s*sold|no\.?\s*of/i;
+  const NOT_ANY = /change|tender|cash\s*(paid|rec|tend)|card\s*no|tin\b|acct|account|invoice\s*no|or\s*no|sn[#:]|min[#:]|ptu|accred|tel|phone|mobile|reg\s*no|permit/i;
+
+  function findTotal(lines) {
+    for (const rx of TOTAL_RX) {
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i];
+        if (!rx.test(l) || NOT_TOTAL.test(l)) continue;
+        let a = amountsIn(l);
+        if (!a.length && lines[i + 1]) a = amountsIn(lines[i + 1]);
+        if (a.length) return a[a.length - 1];
+      }
+    }
+    // fallback: biggest plausible amount not on a cash/change line
+    let best = null;
+    for (const l of lines) {
+      if (NOT_ANY.test(l)) continue;
+      for (const n of amountsIn(l)) if (n > 0 && n < 1e6 && (best === null || n > best)) best = n;
+    }
+    return best;
+  }
+
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+  const p2 = n => String(n).padStart(2, "0");
+  function okDate(y, m, d) {
+    if (y < 100) y += 2000;
+    if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return null;
+    return y + "-" + p2(m) + "-" + p2(d);
+  }
+  function findDate(text) {
+    const t = text.replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, "0");
+    let m;
+    if ((m = t.match(/\b(20\d{2})[-\/.](\d{1,2})[-\/.](\d{1,2})\b/))) { const r = okDate(+m[1], +m[2], +m[3]); if (r) return r; }
+    if ((m = t.match(/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/))) {
+      let a = +m[1], b = +m[2], y = +m[3];
+      // PH receipts are month/day; swap only when the first part can't be a month
+      const r = a > 12 ? okDate(y, b, a) : okDate(y, a, b); if (r) return r;
+    }
+    if ((m = t.match(/\b([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{2,4})\b/))) {
+      const mo = MON[m[1].slice(0, 4).toLowerCase()] || MON[m[1].slice(0, 3).toLowerCase()]; if (mo) { const r = okDate(+m[3], mo, +m[2]); if (r) return r; }
+    }
+    if ((m = t.match(/\b(\d{1,2})[-\s]([A-Za-z]{3,9})[-\s,]+(\d{2,4})\b/))) {
+      const mo = MON[m[2].slice(0, 3).toLowerCase()]; if (mo) { const r = okDate(+m[3], mo, +m[1]); if (r) return r; }
+    }
+    return null;
+  }
+
+  const SKIP_HEAD = /official\s*receipt|sales\s*invoice|receipt|invoice|vat\s*reg|non-?vat|\btin\b|\btel\b|phone|www\.|\.com|@|operated\s*by|owned\s*by|branch|street|\bst\.|ave|road|brgy|barangay|city|province|philippines|\d{3}-\d{3}|welcome|thank/i;
+  function findMerchant(lines) {
+    for (const l of lines.slice(0, 8)) {
+      const letters = (l.match(/[A-Za-z]/g) || []).length;
+      if (letters < 3 || letters / l.length < 0.5 || SKIP_HEAD.test(l)) continue;
+      const clean = l.replace(/[^A-Za-z0-9&'.\- ]/g, "").replace(/\s+/g, " ").trim();
+      if (clean.length < 3) continue;
+      return clean.length > 40 ? clean.slice(0, 40) : clean;
+    }
+    return "";
+  }
+
+  function guessCategory(text) {
+    for (const [c, rx] of KEYS) if (rx.test(text)) return c;
+    return "Others";
+  }
+
+  function findTime(text) {
+    const m = text.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)(?::[0-5]\d)?\s*([AaPp]\.?[Mm]\.?)?/);
+    if (!m) return null;
+    let h = +m[1]; const ap = (m[3] || "").toLowerCase();
+    if (ap.startsWith("p") && h < 12) h += 12; if (ap.startsWith("a") && h === 12) h = 0;
+    return h * 60 + +m[2];
+  }
+  function guessColumn(text, mins) {
+    if (/easy\s*trip|autosweep|rfid|top.?up|reload/i.test(text)) return "rfid";
+    if (/parking|toll|nlex|slex|skyway|cavitex|tplex|star\s*tollway|calax|mcx|expressway|plaza/i.test(text)) return "parking";
+    if (/\bhotel|\binn\b|lodg|resort|pension|suites|\broom\b|check.?in|transient/i.test(text)) return "lodging";
+    if (/petron|shell|caltex|seaoil|phoenix|cleanfuel|unioil|jetti|flying v|total ?energies|gasoline|diesel|unleaded|xcs|blaze|v-?power|liters?|ltrs?\b/i.test(text)) return "fuel";
+    const food = KEYS[0][1].test(text) || /7-?eleven|ministop|family ?mart|alfamart|lawson|uncle john|bakery|meal|rice|drinks?|coke|water|kape|lugaw|carinderia|eatery|snack/i.test(text);
+    if (food) {
+      if (mins == null) return /7-?eleven|ministop|family ?mart|alfamart|lawson|bakery|snack/i.test(text) ? "snacks" : "lunch";
+      return mins < 630 ? "breakfast" : mins < 870 ? "lunch" : mins < 1050 ? "snacks" : "dinner";
+    }
+    return "others";
+  }
+
+  function parseReceipt(text) {
+    const lines = String(text || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const merchant = findMerchant(lines);
+    return {
+      merchant,
+      date: findDate(lines.join("\n")),
+      total: findTotal(lines),
+      category: guessCategory(merchant + "\n" + lines.slice(0, 12).join("\n")),
+      column: guessColumn(lines.join("\n"), findTime(lines.join("\n")))
+    };
+  }
+
+  root.ResiboParse = { parseReceipt, CATS, amountsIn };
+  if (typeof module !== "undefined") module.exports = root.ResiboParse;
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script>{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const P=window.ResiboParse;
+const COLS=[["parking","Parking / Toll fees","#3b6fd6"],["lodging","Lodging","#8a5cc7"],["breakfast","Breakfast","#e8a33a"],["lunch","Lunch","#e07a3f"],["snacks","Snacks","#d6608a"],["dinner","Dinner","#b8452e"],["fuel","Fuel","#2f9c9c"],["rfid","RFID / Easytrip","#3a9d4f"],["others","Others","#7a858f"]];
+const KEYS=COLS.map(c=>c[0]);
+const colOf=k=>COLS.find(c=>c[0]===k)||COLS[8];
+const EMB=!!document.getElementById('state');
+const KEY='resibo-v2';
+const rid=()=>Math.random().toString(36).slice(2,10);
+const p2=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+const today=()=>ymd(new Date());
+const parseD=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d||1)};
+const peso=n=>'₱'+Number(n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const num=n=>n?Number(n).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2}):'';
+const shortD=s=>{const [y,m,d]=s.split('-');return m+'/'+d+'/'+y.slice(2)};
+const dayLabel=s=>parseD(s).toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric'});
+
+function blank(){return {v:2,expenses:[],settings:{company:'',name:'',position:''},lastPurpose:''}}
+function migrate(d){
+ const o=blank();if(!d||!Array.isArray(d.expenses))return o;
+ o.settings=Object.assign(o.settings,d.settings||{});o.lastPurpose=String(d.lastPurpose||'');
+ const old={Dining:'lunch',Transport:'fuel'};
+ o.expenses=d.expenses.filter(e=>e&&/^\d{4}-\d{2}-\d{2}$/.test(e.date)&&isFinite(+e.amount)).map(e=>({
+  id:String(e.id||rid()),t:+e.t||0,date:e.date,amount:Math.round(+e.amount*100)/100,
+  col:KEYS.includes(e.col)?e.col:(old[e.category]||'others'),
+  purpose:String(e.purpose??e.merchant??''),merchant:String(e.merchant||''),note:String(e.note||'')}));
+ return o;
+}
+let S;
+if(EMB){try{S=migrate(JSON.parse($('#state').textContent))}catch(e){S=blank()}}
+else{try{S=migrate(JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('resibo-v1')))}catch(e){S=blank()}}
+
+let month=today().slice(0,7),half='month';
+function range(){const [y,m]=month.split('-').map(Number);const dim=new Date(y,m,0).getDate();return [month+'-'+p2(half==='h2'?16:1),month+'-'+p2(half==='h1'?15:dim)]}
+function periodLabel(){const [a,b]=range(),A=parseD(a),B=parseD(b);return A.toLocaleDateString('en-PH',{month:'long'})+' '+A.getDate()+'–'+B.getDate()+', '+B.getFullYear()}
+const inRange=e=>{const [a,b]=range();return e.date>=a&&e.date<=b};
+
+const SHELL=`
+<header class="top"><div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M6 3h16v22l-2.7-2-2.6 2-2.7-2-2.7 2-2.6-2L6 25z" fill="#ffd23f"/><path d="M10 9h8M10 13h8M10 17h5" stroke="#16202a" stroke-width="2" stroke-linecap="round"/></svg>Resibo<small>expense report</small></div></header>
+<main>
+<section>
+ <div class="paper">
+  <div class="mnav"><button class="ib" id="prev" aria-label="Previous month">‹</button><b id="mon"></b><button class="ib" id="next" aria-label="Next month">›</button></div>
+  <div class="chips" role="group" aria-label="Period"><button data-h="month">Whole month</button><button data-h="h1">1–15</button><button data-h="h2">16–end</button></div>
+  <div class="dash"></div>
+  <div class="tot"><span>GRAND TOTAL</span><div class="mono" id="total"></div></div>
+  <div class="sub"><span id="count"></span><span id="plabel"></span></div>
+  <div class="dash"></div>
+  <button class="btn wide" id="openrep">View expense report</button>
+ </div>
+ <div class="acts">
+  <label class="btn main" for="cam"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>Scan receipt</label>
+  <label class="btn" for="gal">Upload photo</label>
+  <button class="btn" id="manual">Add manually</button>
+  <button class="btn main hide" id="install" style="background:var(--paper);color:var(--ink);border-color:var(--line)">Install app on this phone</button>
+ </div>
+ <input type="file" id="cam" accept="image/*" capture="environment" class="hide">
+ <input type="file" id="gal" accept="image/*" class="hide">
+ <p class="status" id="status"></p>
+ <p class="note" id="where"></p>
+</section>
+<section style="display:grid;gap:22px">
+ <div class="card"><h2>By column</h2><div id="cats"></div></div>
+ <div class="card"><h2>Entries</h2><div id="list"></div></div>
+ <div class="tools">
+  <button class="linkb" id="setts">Report details</button>
+  <button class="linkb" id="backup">Backup</button>
+  <label class="linkb" for="restore">Restore</label>
+  <input type="file" id="restore" accept=".json,application/json" class="hide">
+ </div>
+</section>
+</main>
+<footer>© 2026 AVWORKS · Developed by A.Verador</footer>
+
+<div class="ov" id="ov"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh"><h3 id="sh">New entry</h3>
+ <div class="prev hide" id="pv"><img id="pimg" alt="Receipt photo"><div style="flex:1"><div id="pmsg"></div><div class="bar2 hide" id="pbar"><i></i></div></div></div>
+ <form id="f">
+  <div class="two"><div><label for="fd">Date</label><input id="fd" type="date" required></div>
+  <div><label for="fa">Amount (₱)</label><input id="fa" type="number" inputmode="decimal" step="0.01" min="0" required></div></div>
+  <label for="fp">Purpose / destination</label><input id="fp" list="plist" autocomplete="off" placeholder="e.g. PM service – Lemery Doctors Hospital"><datalist id="plist"></datalist>
+  <label>Goes under</label><div class="colpick" id="fc" role="radiogroup"></div>
+  <label for="fm">Store / details</label><input id="fm" autocomplete="off" placeholder="e.g. Petron Sto. Tomas">
+  <details class="raw hide" id="raw"><summary>What the scanner read</summary><pre id="rawt"></pre></details>
+  <div class="sbtns"><button type="button" class="btn" id="cancel">Cancel</button><button type="submit" class="btn main" id="save">Save</button></div>
+  <div class="sbtns"><button type="button" class="btn del hide" id="delb">Delete this entry</button></div>
+ </form></div></div>
+
+<div class="ov" id="sov"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sth"><h3 id="sth">Report details</h3>
+ <form id="sf"><label for="sc">Company</label><input id="sc" autocomplete="organization">
+ <label for="sn">Name</label><input id="sn" autocomplete="name"><label for="sp">Position</label><input id="sp" autocomplete="organization-title">
+ <div class="sbtns"><button type="button" class="btn" id="scl">Cancel</button><button type="submit" class="btn main">Save</button></div></form></div></div>
+
+<div class="ov full" id="rov"><div class="sheet rep" role="dialog" aria-modal="true" aria-labelledby="rh">
+ <div class="rbar"><h3 id="rh">Expense report</h3><button class="ib" id="rclose" aria-label="Close">✕</button></div>
+ <div id="rhead" class="rhead"></div>
+ <div class="scroll"><table class="form" id="rtab"></table></div>
+ <p class="note">Entries on the same date with the same purpose are combined into one row. The PDF is sized for 8.5×13 (long) paper, landscape — print at <b>Actual size / 100%</b>.</p>
+ <div class="sbtns"><button class="btn main" id="rpdf">Save as PDF (8.5×13)</button><button class="btn hide" id="rshare">Share PDF</button></div>
+ <div class="sbtns"><button class="btn" id="rimg">Save as image</button><button class="btn" id="rcsv">Save as CSV</button></div>
+</div></div>
+
+<div class="ov" id="cov"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ch"><h3 id="ch">Restore backup?</h3>
+ <p id="cmsg"></p><div class="sbtns"><button type="button" class="btn" id="cno">Cancel</button><button type="button" class="btn main" id="cyes">Replace my data</button></div></div></div>
+<div class="toast" id="toast"><span id="tmsg"></span><button id="undo">Undo</button></div>`;
+$('#root').innerHTML=SHELL;
+$('#fc').innerHTML=COLS.map(c=>`<button type="button" role="radio" data-k="${c[0]}"><i style="background:${c[2]}"></i>${esc(c[1])}</button>`).join('');
+let pick='others';
+const setPick=k=>{pick=KEYS.includes(k)?k:'others';document.querySelectorAll('#fc button').forEach(b=>b.setAttribute('aria-checked',b.dataset.k===pick))};
+document.querySelectorAll('#fc button').forEach(b=>b.onclick=()=>setPick(b.dataset.k));
+
+const status=t=>{$('#status').textContent=t;if(t)setTimeout(()=>{if($('#status').textContent===t)$('#status').textContent=''},4000)};
+
+/* ---------- storage ---------- */
+let art=null,sample=null,dl=null,saveT=null;
+const HEAD='<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Resibo Expense Tracker</title>\n<link rel="preconnect" href="https://fonts.googleapis.com">\n<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">\n';
+function persist(){
+ if(art){clearTimeout(saveT);status('Saving…');saveT=setTimeout(publish,700);return}
+ try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){status('Could not save on this device')}
+}
+async function publish(){
+ const json=JSON.stringify(S).replace(/</g,'\\u003c');
+ const doc='<!DOCTYPE html>\n<html lang="en">\n<head>\n'+HEAD+'<style id="css">'+$('#css').textContent+'</style>\n</head>\n<body>\n<div id="root"></div>\n<script type="application/json" id="state">'+json+'<\/script>\n<script id="parse">'+$('#parse').textContent+'<\/script>\n<script id="app">'+$('#app').textContent+'<\/script>\n</body>\n</html>';
+ try{await art.publish(doc);status('Saved')}catch(e){status(e&&e.code==='conflict'?'Updated elsewhere — reloading':'Could not save ('+(e&&e.code||'error')+')')}
+}
+
+/* ---------- main screen ---------- */
+function render(){
+ const items=S.expenses.filter(inRange).sort((a,b)=>b.date.localeCompare(a.date)||b.t-a.t);
+ const sum=items.reduce((a,e)=>a+e.amount,0);
+ $('#mon').textContent=parseD(month+'-01').toLocaleDateString('en-PH',{month:'long',year:'numeric'});
+ document.querySelectorAll('.chips button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.h===half));
+ $('#total').textContent=peso(sum);
+ $('#count').textContent=items.length+(items.length===1?' entry':' entries');
+ $('#plabel').textContent=periodLabel();
+ const by={};items.forEach(e=>by[e.col]=(by[e.col]||0)+e.amount);
+ const mx=Math.max(1,...Object.values(by));
+ $('#cats').innerHTML=items.length?COLS.filter(c=>by[c[0]]).map(c=>`<div class="cat"><span>${esc(c[1])}</span><div class="bar"><i style="width:${(by[c[0]]/mx*100).toFixed(1)}%;background:${c[2]}"></i></div><span class="mono">${esc(peso(by[c[0]]))}</span></div>`).join(''):`<p class="empty">Nothing recorded for ${esc(periodLabel())}.</p>`;
+ let html='',cur='';
+ items.forEach(e=>{if(e.date!==cur){cur=e.date;const dt=items.filter(x=>x.date===cur).reduce((a,x)=>a+x.amount,0);html+=`<div class="day"><span>${esc(dayLabel(cur))}</span><span class="mono">${esc(peso(dt))}</span></div>`}
+  const c=colOf(e.col);
+  html+=`<button class="row" data-id="${esc(e.id)}"><span class="dot" style="background:${c[2]}"></span><span><b>${esc(e.purpose||e.merchant||c[1])}</b><small>${esc(c[1])}${e.merchant?' · '+esc(e.merchant):''}</small></span><span class="mono">${esc(peso(e.amount))}</span></button>`});
+ $('#list').innerHTML=html||`<p class="empty">Tap <b>Scan receipt</b> to add your first one.</p>`;
+ document.querySelectorAll('.row').forEach(r=>r.onclick=()=>openForm(S.expenses.find(e=>e.id===r.dataset.id)));
+}
+document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{half=b.dataset.h;render()});
+const shift=d=>{const [y,m]=month.split('-').map(Number);const n=new Date(y,m-1+d,1);month=n.getFullYear()+'-'+p2(n.getMonth()+1);render()};
+$('#prev').onclick=()=>shift(-1);$('#next').onclick=()=>shift(1);
+
+/* ---------- entry form ---------- */
+let editing=null,scanning=false;
+function purposes(){const seen=new Set(),out=[];[...S.expenses].sort((a,b)=>b.t-a.t).forEach(e=>{const p=(e.purpose||'').trim();if(p&&!seen.has(p.toLowerCase())){seen.add(p.toLowerCase());out.push(p)}});return out.slice(0,15)}
+function openForm(e,fromScan){
+ editing=e||null;$('#sh').textContent=e?'Edit entry':'New entry';
+ $('#fd').value=e?.date||today();$('#fa').value=e?e.amount:'';
+ $('#fp').value=e?e.purpose:S.lastPurpose||'';$('#fm').value=e?.merchant||'';setPick(e?.col||'others');
+ $('#plist').innerHTML=purposes().map(p=>`<option value="${esc(p)}">`).join('');
+ $('#delb').classList.toggle('hide',!e);$('#raw').classList.add('hide');
+ if(!fromScan)$('#pv').classList.add('hide');
+ $('#ov').classList.add('on');
+}
+function closeForm(){$('#ov').classList.remove('on');scanning=false;const u=$('#pimg').src;if(u.startsWith('blob:'))URL.revokeObjectURL(u)}
+$('#cancel').onclick=closeForm;$('#manual').onclick=()=>openForm(null);
+$('#f').onsubmit=ev=>{ev.preventDefault();
+ const amt=Math.round(parseFloat($('#fa').value)*100)/100;if(!(amt>=0))return;
+ const rec={date:$('#fd').value||today(),amount:amt,purpose:$('#fp').value.trim(),merchant:$('#fm').value.trim(),col:pick};
+ if(editing)Object.assign(editing,rec);else S.expenses.push({id:rid(),t:Date.now(),note:'',...rec});
+ if(rec.purpose)S.lastPurpose=rec.purpose;
+ if(!inRange(rec)){month=rec.date.slice(0,7);const d=+rec.date.slice(8);if(half!=='month')half=d<=15?'h1':'h2'}
+ closeForm();persist();render();if(!art)status('Saved');
+};
+let removed=null,tT=null;
+$('#delb').onclick=()=>{if(!editing)return;removed=editing;S.expenses=S.expenses.filter(x=>x!==editing);closeForm();render();
+ $('#tmsg').textContent='Entry deleted';$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>{$('#toast').classList.remove('on');removed=null;persist()},5000)};
+$('#undo').onclick=()=>{clearTimeout(tT);if(removed){S.expenses.push(removed);removed=null}$('#toast').classList.remove('on');render()};
+
+/* ---------- settings ---------- */
+function openSet(){$('#sc').value=S.settings.company;$('#sn').value=S.settings.name;$('#sp').value=S.settings.position;$('#sov').classList.add('on')}
+$('#setts').onclick=openSet;$('#scl').onclick=()=>$('#sov').classList.remove('on');
+$('#sf').onsubmit=ev=>{ev.preventDefault();S.settings={company:$('#sc').value.trim(),name:$('#sn').value.trim(),position:$('#sp').value.trim()};$('#sov').classList.remove('on');persist();if($('#rov').classList.contains('on'))renderReport()};
+
+/* ---------- report ---------- */
+function reportRows(){
+ const items=S.expenses.filter(inRange).sort((a,b)=>a.date.localeCompare(b.date)||a.t-b.t);
+ const rows=[],idx={};
+ for(const e of items){const k=e.date+'|'+(e.purpose||'').trim().toLowerCase();let r=idx[k];
+  if(!r){r=idx[k]={date:e.date,purpose:(e.purpose||'').trim()||e.merchant||'',v:{}};rows.push(r)}
+  r.v[e.col]=(r.v[e.col]||0)+e.amount}
+ rows.forEach(r=>r.total=KEYS.reduce((a,k)=>a+(r.v[k]||0),0));
+ const tot={};KEYS.forEach(k=>tot[k]=rows.reduce((a,r)=>a+(r.v[k]||0),0));tot.total=rows.reduce((a,r)=>a+r.total,0);
+ return {rows,tot};
+}
+function renderReport(){
+ const st=S.settings,{rows,tot}=reportRows();
+ $('#rhead').innerHTML=`<div class="co">${esc(st.company||'Company name')}</div>
+  <dl><div><dt>Name</dt><dd>${esc(st.name)||'<button class="linkb" id="fillme">Add your name</button>'}</dd></div><div><dt>Position</dt><dd>${esc(st.position)}</dd></div><div><dt>Period of coverage</dt><dd>${esc(periodLabel())}</dd></div></dl>`;
+ const fm=$('#fillme');if(fm)fm.onclick=openSet;
+ const td=v=>`<td class="n">${esc(num(v))}</td>`;
+ const body=rows.map(r=>`<tr><td>${esc(shortD(r.date))}</td><td class="pp">${esc(r.purpose)}</td>${KEYS.map(k=>td(r.v[k])).join('')}<td class="n b">${esc(num(r.total))}</td></tr>`).join('');
+ const pad=Math.max(0,8-rows.length);
+ $('#rtab').innerHTML=`<thead><tr><th rowspan="2">Date</th><th rowspan="2">Purpose / destination</th><th rowspan="2">Parking / toll fees</th><th rowspan="2">Lodging</th><th colspan="4">Meals</th><th rowspan="2">Fuel</th><th rowspan="2">RFID / Easytrip</th><th rowspan="2">Others</th><th rowspan="2">Grand total</th></tr><tr><th>Breakfast</th><th>Lunch</th><th>Snacks</th><th>Dinner</th></tr></thead>
+ <tbody>${body}${Array(pad).fill('<tr>'+'<td>&nbsp;</td>'.repeat(13)+'</tr>').join('')}</tbody>
+ <tfoot><tr><td colspan="2">TOTAL</td>${KEYS.map(k=>td(tot[k])).join('')}<td class="n b">${esc(num(tot.total))}</td></tr></tfoot>`;
+}
+$('#openrep').onclick=()=>{renderReport();$('#rov').classList.add('on')};
+$('#rclose').onclick=()=>$('#rov').classList.remove('on');
+
+/* one page of the form, 13 x 8.5 in landscape (long bond) at 300 dpi */
+const PER=18;
+function drawPage(rows,tot,page,pages){
+ const st=S.settings,W=2600,H=1700,K=1.5,M=80;
+ const c=document.createElement('canvas');c.width=W*K;c.height=H*K;const x=c.getContext('2d');x.scale(K,K);
+ x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#000';x.strokeStyle='#000';x.lineWidth=2;x.textBaseline='middle';
+ const F=(s,w)=>x.font=(w||400)+' '+s+'px Arial, Helvetica, sans-serif';
+ const fit=(t,w)=>{t=String(t);if(x.measureText(t).width<=w)return t;while(t.length&&x.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'};
+ const txt=(t,X,Y,al,w)=>{x.textAlign=al||'left';x.fillText(w?fit(t,w):t,X,Y)};
+ const X0=M,TW=W-2*M,RX=X0+TW;
+ F(42);const co=(st.company||'').split(/\s+/).filter(Boolean);let line='';const lines=[];
+ for(const w of co){if(x.measureText(line+' '+w).width>1180&&line){lines.push(line);line=w}else line=line?line+' '+w:w}if(line)lines.push(line);
+ lines.slice(0,3).forEach((l,i)=>txt(l,i?X0:X0+120,120+i*52));
+ const box=(X,Y,w,h,lab,val)=>{x.strokeRect(X,Y,w,h);F(22);txt(lab,X+12,Y+h/2);const lw=x.measureText(lab).width;F(30);txt(val||'',X+lw+26,Y+h/2,'left',w-lw-38)};
+ box(1340,100,RX-1340,62,'NAME:',st.name);
+ box(1340,205,500,60,'POSITION:',st.position);box(1840,205,RX-1840,60,'PERIOD OF COVERAGE:',periodLabel());
+ F(50,700);txt('EXPENSE REPORT',X0+60,305);
+ if(pages>1){F(22);txt('Page '+page+' of '+pages,RX,305,'right')}
+ const top=340,fh=66,yF=H-M-fh,tH=yF-40-top,h1=52,h2=46,rowH=(tH-h1-h2)/(PER+1);
+ const pr=[54,203,86,63,68,62,62,55,70,63,61,116],sum=pr.reduce((a,b)=>a+b);
+ const xs=[X0];pr.forEach(p=>xs.push(xs[xs.length-1]+p/sum*TW));
+ const yH=top,yB=top+h1+h2;x.strokeRect(X0,yH,TW,tH);
+ const hd=['DATE','PURPOSE / DESTINATION','PARKING /\nTOLL FEES','LODGING',null,null,null,null,'FUEL','RFID /\nEASYTRIP','OTHERS','GRAND\nTOTAL'];
+ hd.forEach((h,i)=>{if(!h)return;const cx=(xs[i]+xs[i+1])/2,ls=h.split('\n'),g=i===11;F(g?30:21,g?700:400);ls.forEach((l,j)=>txt(l,cx,yH+(h1+h2)/2+(j-(ls.length-1)/2)*(g?34:25),'center'))});
+ F(23);txt('MEALS',(xs[4]+xs[8])/2,yH+h1/2,'center');
+ x.beginPath();x.moveTo(xs[4],yH+h1);x.lineTo(xs[8],yH+h1);
+ F(20);['Breakfast','Lunch','Snacks','Dinner'].forEach((m,i)=>txt(m,(xs[4+i]+xs[5+i])/2,yH+h1+h2/2,'center'));
+ for(let i=1;i<pr.length;i++){x.moveTo(xs[i],(i>4&&i<8)?yH+h1:yH);x.lineTo(xs[i],yH+tH)}
+ for(let r=0;r<=PER;r++){const y=yB+r*rowH;x.moveTo(X0,y);x.lineTo(RX,y)}
+ x.stroke();
+ const cell=(v,j,y,b)=>{if(v){F(24,b?700:400);txt(num(v),xs[j+1]-9,y,'right',xs[j+1]-xs[j]-14)}};
+ rows.forEach((r,i)=>{const y=yB+i*rowH+rowH/2;F(24);
+  txt(shortD(r.date),(xs[0]+xs[1])/2,y,'center');txt(r.purpose,xs[1]+9,y,'left',xs[2]-xs[1]-18);
+  KEYS.forEach((k,j)=>cell(r.v[k],j+2,y));cell(r.total,11,y,true)});
+ const ty=yB+PER*rowH+rowH/2;F(21);
+ if(tot){txt('TOTAL',X0+10,ty);KEYS.forEach((k,j)=>cell(tot[k],j+2,ty,true));cell(tot.total,11,ty,true)}
+ else txt('Continued on next page',X0+10,ty);
+ const fp=[300,235,93,342],fs=fp.reduce((a,b)=>a+b),fx=[X0];fp.forEach(p=>fx.push(fx[fx.length-1]+p/fs*TW));
+ x.strokeRect(X0,yF,TW,fh);x.beginPath();for(let i=1;i<4;i++){x.moveTo(fx[i],yF);x.lineTo(fx[i],yF+fh)}x.stroke();
+ F(19);txt('SUBMITTED BY:',fx[0]+12,yF+fh/2);F(26);txt(st.name||'',fx[0]+180,yF+fh/2,'left',fx[1]-fx[0]-190);
+ F(19);txt('AUDITTED BY:',fx[1]+12,yF+fh/2);txt('APPROVED BY:',fx[3]+12,yF+fh/2);
+ return c;
+}
+function reportPages(){
+ const {rows,tot}=reportRows();const pages=Math.max(1,Math.ceil(rows.length/PER)),out=[];
+ for(let p=0;p<pages;p++)out.push(drawPage(rows.slice(p*PER,p*PER+PER),p===pages-1?tot:null,p+1,pages));
+ return out;
+}
+let pdfP=null;
+function loadPdf(){if(window.jspdf)return Promise.resolve();if(pdfP)return pdfP;pdfP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=res;s.onerror=()=>{pdfP=null;rej(new Error('offline'))};document.head.appendChild(s)});return pdfP}
+async function pdfBlob(){
+ await loadPdf();const doc=new window.jspdf.jsPDF({orientation:'landscape',unit:'in',format:[8.5,13],compress:true});
+ reportPages().forEach((c,i)=>{if(i)doc.addPage([8.5,13],'landscape');doc.addImage(c.toDataURL('image/jpeg',0.92),'JPEG',0,0,13,8.5)});
+ return doc.output('blob');
+}
+const fname=ext=>{const [a,b]=range();return 'Expense Report '+a+' to '+b+'.'+ext};
+function reportCsv(){
+ const st=S.settings,{rows,tot}=reportRows(),q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',f=v=>v?v.toFixed(2):'';
+ const L=[[q(st.company)],[],['"NAME:"',q(st.name)],['"POSITION:"',q(st.position),'"PERIOD OF COVERAGE:"',q(periodLabel())],[],['"EXPENSE REPORT"'],
+  ['DATE','PURPOSE / DESTINATION','PARKING / TOLL FEES','LODGING','MEALS - Breakfast','MEALS - Lunch','MEALS - Snacks','MEALS - Dinner','FUEL','RFID / EASYTRIP','OTHERS','GRAND TOTAL'].map(q)];
+ rows.forEach(r=>L.push([shortD(r.date),q(r.purpose),...KEYS.map(k=>f(r.v[k])),f(r.total)]));
+ L.push(['TOTAL','',...KEYS.map(k=>f(tot[k])),f(tot.total)]);
+ L.push([],['"SUBMITTED BY:"',q(st.name),'"AUDITTED BY:"','','"APPROVED BY:"']);
+ return '﻿'+L.map(r=>r.join(',')).join('\r\n');
+}
+async function deliver(name,blob){
+ if(art||dl){if(!dl){status('Saving files isn’t available here');return}
+  try{await dl.save({filename:name,data:blob});status('Saved '+name)}catch(e){status(e&&e.code==='host_unavailable'?'Open this page in a browser to save files':e&&e.code==='declined'?'':'Could not save the file')}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+}
+const toPng=c=>new Promise(r=>c.toBlob(r,'image/png'));
+$('#rpdf').onclick=async()=>{const b=$('#rpdf');b.disabled=true;b.textContent='Making PDF…';
+ try{await deliver(fname('pdf'),await pdfBlob())}catch(e){status(e.message==='offline'?'Making a PDF needs internet the first time':'Could not make the PDF')}
+ finally{b.disabled=false;b.textContent='Save as PDF (8.5×13)'}};
+$('#rimg').onclick=async()=>{const ps=reportPages();for(let i=0;i<ps.length;i++)await deliver(ps.length>1?fname('png').replace('.png',' p'+(i+1)+'.png'):fname('png'),await toPng(ps[i]))};
+$('#rcsv').onclick=()=>deliver(fname('csv'),new Blob([reportCsv()],{type:'text/csv'}));
+if(!EMB&&navigator.canShare){$('#rshare').classList.remove('hide');
+ $('#rshare').onclick=async()=>{let f;try{f=new File([await pdfBlob()],fname('pdf'),{type:'application/pdf'})}catch(e){status('Sharing the PDF needs internet the first time');return}
+  if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:'Expense report'})}catch(e){}}else deliver(f.name,f)}}
+
+/* ---------- scanning ---------- */
+const PROMPT=`You read receipts from the Philippines for a company expense report. Look at the attached photo and reply with ONLY a JSON object:
+{"merchant": store name as printed (short), "date": "YYYY-MM-DD" or null, "time": "HH:MM" 24-hour or null, "total": final amount paid as a number (amount due / grand total after discounts and VAT, not cash tendered or change), "column": one of ${JSON.stringify(KEYS)}, "note": main items, under 50 characters}
+Column rules: "parking" = parking fees and expressway tolls (NLEX, SLEX, Skyway, CAVITEX, TPLEX, STAR, CALAX); "lodging" = hotel, inn, room; "fuel" = gasoline or diesel; "rfid" = Easytrip or Autosweep RFID load; food and drinks go by the receipt time: before 10:30 "breakfast", 10:30–14:30 "lunch", 14:30–17:30 "snacks", after 17:30 "dinner", "lunch" if no time; "others" for anything else.
+If the photo is not a receipt reply {"error":"not a receipt"}.`;
+async function askClaude(blob){
+ const opts={images:[blob],modelTier:'default',cache:false};
+ if(typeof sample.json==='function'){try{return await sample.json(PROMPT,opts)}catch(e){if(e&&e.code)throw e}}
+ const r=await sample(PROMPT,opts);const m=(r.text||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('parse');return JSON.parse(m[0]);
+}
+let tessP=null,worker=null,onProg=()=>{};
+function loadTess(){if(tessP)return tessP;tessP=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=res;s.onerror=()=>{tessP=null;rej(new Error('offline'))};document.head.appendChild(s)});return tessP}
+async function getWorker(){if(worker)return worker;await loadTess();worker=await Tesseract.createWorker('eng',1,{logger:m=>onProg(m)});return worker}
+function loadImg(file,max,gray){return new Promise((res,rej)=>{const img=new Image(),u=URL.createObjectURL(file);
+ img.onload=()=>{const k=Math.min(gray?2:1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+  const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
+  if(gray){const d=x.getImageData(0,0,c.width,c.height),p=d.data;for(let i=0;i<p.length;i+=4){let g=.299*p[i]+.587*p[i+1]+.114*p[i+2];g=(g-128)*1.5+138;g=g<0?0:g>255?255:g;p[i]=p[i+1]=p[i+2]=g}x.putImageData(d,0,0)}
+  URL.revokeObjectURL(u);res(c)};img.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('image'))};img.src=u})}
+function fill(r){
+ if(r.merchant)$('#fm').value=String(r.merchant).slice(0,60)+(r.note?' – '+String(r.note).slice(0,50):'');
+ const tot=parseFloat(String(r.total??'').replace(/[^0-9.]/g,''));if(tot>=0)$('#fa').value=tot.toFixed(2);
+ if(/^\d{4}-\d{2}-\d{2}$/.test(r.date||''))$('#fd').value=r.date;
+ if(KEYS.includes(r.column))setPick(r.column);
+ return [!r.merchant&&'store',!(tot>=0)&&'total',!r.date&&'date'].filter(Boolean);
+}
+async function onFile(ev){
+ const file=ev.target.files[0];ev.target.value='';if(!file)return;
+ openForm(null,true);$('#pv').classList.remove('hide');$('#pimg').src=URL.createObjectURL(file);
+ const msg=$('#pmsg'),bar=$('#pbar');scanning=true;const say=t=>msg.innerHTML='<span class="spin"></span>'+esc(t);
+ const done=miss=>{msg.textContent=miss.length?'Couldn’t find the '+miss.join(', ')+' — please fill '+(miss.length>1?'them':'it')+' in.':'Done — check the amount, date and column, then Save.'};
+ $('#save').disabled=true;
+ try{
+  if(EMB){
+   if(!sample){msg.innerHTML='<span class="err">Receipt reading isn’t available here — fill in the details below.</span>';return}
+   say('Reading receipt…');const c=await loadImg(file,1600,false);const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+   const r=await askClaude(blob);if(!scanning)return;
+   if(!r||r.error){msg.innerHTML='<span class="err">Couldn’t find a receipt in that photo. Enter it below or try a clearer shot.</span>';return}
+   done(fill(r));
+  }else{
+   say(worker?'Reading receipt…':'Getting the scanner ready (first time only)…');bar.classList.remove('hide');bar.firstChild.style.width='0';
+   onProg=m=>{if(m.status==='recognizing text'){say('Reading receipt…');bar.firstChild.style.width=Math.round(m.progress*100)+'%'}};
+   const [w,c]=await Promise.all([getWorker(),loadImg(file,2000,true)]);
+   const {data}=await w.recognize(c);if(!scanning)return;
+   const r=P.parseReceipt(data.text);
+   $('#rawt').textContent=data.text;$('#raw').classList.remove('hide');
+   done(fill({merchant:r.merchant,total:r.total,date:r.date,column:r.column}));
+  }
+ }catch(e){
+  const c=e&&e.code;
+  msg.innerHTML='<span class="err">'+(e&&e.message==='offline'?'The scanner needs internet the first time. ':c==='not_granted'?'Receipt reading was not allowed. ':c==='rate_limited'?'Too many scans just now — wait a minute. ':'Couldn’t read that photo. ')+'You can type it in below.</span>';
+  if(c==='not_granted')sample=null;
+ }finally{$('#save').disabled=false;bar.classList.add('hide')}
+}
+$('#cam').onchange=onFile;$('#gal').onchange=onFile;
+
+/* ---------- backup ---------- */
+$('#backup').onclick=()=>deliver('resibo-backup-'+today()+'.json',new Blob([JSON.stringify(S)],{type:'application/json'}));
+let pending=null;
+$('#restore').onchange=async ev=>{const f=ev.target.files[0];ev.target.value='';if(!f)return;
+ try{const d=JSON.parse(await f.text());if(!Array.isArray(d.expenses))throw 0;pending=migrate(d);
+  $('#cmsg').textContent='This backup has '+pending.expenses.length+' entries. It will replace the '+S.expenses.length+' here.';$('#cov').classList.add('on')}
+ catch(e){status('That file isn’t a Resibo backup')}};
+$('#cno').onclick=()=>{pending=null;$('#cov').classList.remove('on')};
+$('#cyes').onclick=()=>{if(pending){S=pending;pending=null;persist();render();status('Backup restored')}$('#cov').classList.remove('on')};
+
+/* ---------- boot ---------- */
+let canStore=true;if(!EMB){try{localStorage.setItem('resibo-t','1');localStorage.removeItem('resibo-t')}catch(e){canStore=false}}
+$('#where').textContent=!canStore?'⚠ Opened as a file, so entries can’t be saved. Open it from a website link instead.':EMB?'Your entries are saved with this page.':'Your entries are saved only on this phone. Use Backup to keep a copy.';
+render();
+if(EMB){(async()=>{
+ const W=window.claude;if(!W||!W.use){$('#where').textContent='Saving isn’t available in this view.';return}
+ [art,sample,dl]=await Promise.all(['artifact','sample','downloads'].map(n=>W.use(n).catch(()=>null)));
+ if(sample){try{const l=await sample.limits();if(!l||!l.images)sample=null}catch(e){}}
+ if(!art)$('#where').textContent='Saving isn’t available in this view.';
+})()}else{
+ let deferred=null;
+ addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('#install').classList.remove('hide')});
+ $('#install').onclick=async()=>{if(!deferred)return;deferred.prompt();await deferred.userChoice;deferred=null;$('#install').classList.add('hide')};
+ if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+}
+</script>
+</body>
+</html>
